@@ -85,11 +85,6 @@ def register(ctx) -> None:
     except Exception:
         logger.warning("Supernova satellites: failed to register the hang-up guard", exc_info=True)
     try:
-        from .prefix import stabilize_prefix
-        ctx.register_middleware("llm_request", stabilize_prefix)
-    except Exception:
-        logger.warning("Supernova satellites: failed to register the prompt-prefix keeper", exc_info=True)
-    try:
         from .tts_stream import SentencePCMProvider
         ctx.register_tts_provider(SentencePCMProvider())
     except Exception:

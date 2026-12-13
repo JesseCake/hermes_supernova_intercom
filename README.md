@@ -44,7 +44,7 @@ sends a unique id when it connects (`kitchen`, `lounge`, ...); that id is how He
 | **Fast speech-to-text** | NVIDIA Parakeet on the CPU: about 0.1 s for a spoken command, where Whisper takes about 1 s. A list of names and words (people, pets, streets) it listens for. Whisper is one setting away. |
 | **Always knows the time** | Each message is stamped with when it was said (`[Sunday 13 December 2026, 12:38 pm AEDT]`), so the time is answered straight away, without a tool call. |
 | **Voice ID** | Recognises who is talking, so the agent knows it's Jesse and not Dean. Enrol through the speakers in 20 seconds. |
-| **Fast on a Jetson** | The system prompt is kept byte-identical between wakes so llama-server resumes from its cache instead of reprocessing 20-30K tokens. |
+| **Fast on a Jetson** | With [hermes_llama_cache](https://github.com/JesseCake/hermes_llama_cache), each wake loads the saved prompt start instead of reprocessing 13-30K tokens. |
 
 ## Install
 
@@ -402,20 +402,16 @@ supernova-memory plugin reads it.
 
 ### Keeping the prompt cache warm
 
-Hybrid models (Qwen 3.5+/4 A3B and similar) can only resume llama-server's cache from a checkpoint at
-the start of a user message, so one changed byte in the system prompt means the whole prompt (20-30K
-tokens, close to a minute on a Jetson) is processed again. Hermes rebuilds the system prompt for
-every conversation, and its tail changes often: memory notes, the skills index, the date.
+Every wake is a new conversation, and its prompt starts with the same 13-30K tokens of system prompt
+and tools. On a hybrid model (Qwen 3.5+/4 A3B and similar) llama-server can only reuse that start
+from a saved state, and it keeps few enough of them that a long conversation can push the useful one
+out: the next wake then reprocesses everything, about 25 s to a minute before the first word.
 
-So, for the voice agent only, the plugin moves that changing tail out of the system prompt into a
-context message of its own, just before the first thing said, and sorts the tool list. The system
-prompt, tools and context message are then identical on every wake (until the date or the skills
-change, which costs only the context message, about 1,400 tokens); only what was said is processed.
-The model sees the same text. If something still changes the system prompt or tools, the log says
-why (see Troubleshooting).
-
-The context has to be a message of its own: glued to the front of the first user message, it was
-reprocessed with it on every wake, about 500 tokens and a second before the first words.
+Install [hermes_llama_cache](https://github.com/JesseCake/hermes_llama_cache) in the voice profile
+for this. It keeps the prompt start byte-identical between conversations (this plugin used to) and
+saves it on the server, then loads it back into the voice slot whenever a conversation starts:
+about 0.3 s, however the slot was used in between. Give the voice agent its own slot (`id_slot` in
+the provider's `extra_body`).
 
 ### Voice ID
 
@@ -460,11 +456,10 @@ The voice agent's log is `~/.hermes/profiles/voice/logs/agent.log` (errors also 
 `SUPERNOVA_SATELLITE_ALLOWED_USERS`, or set `SUPERNOVA_SATELLITE_ALLOW_ALL_USERS=true`, in the voice
 profile's `.env`.
 
-**Replies take a minute.** Look for `voice prompt prefix changed (system prompt|tool list)`: something
-changed the stable prompt, so llama-server reprocessed all of it. Once after a restart or a
-settings change is normal. Every wake means something varies per conversation; check that
-`privacy.redact_pii` is on and that no tool or plugin adds per-conversation text to the system prompt.
-Also make sure voice has its own slot and context is at least 64K per slot.
+**Replies take a minute.** Install hermes_llama_cache (see "Keeping the prompt cache warm") and check
+its log lines (`llama-cache: ...`): a changed prompt start is logged with what changed. Once after a
+restart or a settings change is normal. Also make sure voice has its own slot and context is at
+least 64K per slot.
 
 **It never hangs up, or says "end conversation" out loud.** The model should call `end_conversation`;
 the plugin also catches it written as text (`end_conversation written as text; hanging up`). Check
@@ -519,7 +514,6 @@ the file for `VOICEID_TEST_AUDIO`, `VOICEID_TEST_MODEL` and `VOICEID_TEST_VAD`).
 | `tts_stream.py` | `satellite_sentences`: sentence-at-a-time speech |
 | `tools.py` | `end_conversation`, and hanging up when the model writes it as text |
 | `cues.py` | Spoken cues while tools run |
-| `prefix.py` | Keeps the system prompt and tool list byte-identical across wakes |
 | `guard.py` | Keeps the turn after a hang-up silent; no hang-up after a question |
 | `spoken.py` | Strips model reasoning and tags from anything spoken |
 | `stt.py` | Speech-to-text: Parakeet download and decoding, the words list, Whisper's prompt |
