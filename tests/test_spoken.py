@@ -34,3 +34,44 @@ def test_text_hangup_caught(text, left):
 ])
 def test_prose_left_alone(text):
     assert not spoken.has_text_hangup(text)
+
+
+# ── time tag ──────────────────────────────────────────────────────────────────
+
+import datetime as _dt
+from zoneinfo import ZoneInfo as _Zone
+
+time_tag, spoken_text = spoken.time_tag, spoken.spoken_text
+
+_MELB = _Zone("Australia/Melbourne")
+
+
+def test_time_tag_twelve_hour_with_zone():
+    assert time_tag(_dt.datetime(2026, 12, 13, 12, 38, tzinfo=_MELB)) == "[Sunday 13 December 2026, 12:38 pm AEDT] "
+    assert time_tag(_dt.datetime(2026, 12, 13, 22, 5, tzinfo=_MELB)) == "[Sunday 13 December 2026, 10:05 pm AEDT] "
+
+
+def test_time_tag_noon_and_midnight():
+    assert "12:00 pm" in time_tag(_dt.datetime(2026, 12, 13, 12, 0, tzinfo=_MELB))
+    assert "12:00 am" in time_tag(_dt.datetime(2026, 12, 13, 0, 0, tzinfo=_MELB))
+    assert "11:59 am" in time_tag(_dt.datetime(2026, 12, 13, 11, 59, tzinfo=_MELB))
+
+
+def test_time_tag_zone_follows_daylight_saving():
+    assert time_tag(_dt.datetime(2026, 6, 1, 9, 7, tzinfo=_MELB)) == "[Monday 1 June 2026, 9:07 am AEST] "
+
+
+def test_time_tag_leaves_out_a_bare_offset():
+    offset = _dt.timezone(_dt.timedelta(hours=11))  # tzname() "UTC+11:00"
+    assert time_tag(_dt.datetime(2026, 12, 13, 9, 7, tzinfo=offset)).startswith("[Sunday 13 December 2026, 9:07 am")
+    unnamed = _Zone("Etc/GMT-11")  # tzname() "+11"
+    assert time_tag(_dt.datetime(2026, 12, 13, 9, 7, tzinfo=unnamed)) == "[Sunday 13 December 2026, 9:07 am] "
+
+
+def test_echoed_tags_are_not_spoken():
+    tag = time_tag(_dt.datetime(2026, 12, 13, 12, 38, tzinfo=_MELB))
+    assert spoken_text(tag + "It's twelve thirty-eight.") == "It's twelve thirty-eight."
+    assert spoken_text("[Identified by voice: Jesse] " + tag + "Hi Jesse.") == "Hi Jesse."
+    assert spoken_text("[Sunday 13 December 2026, 9:07 am] Morning.") == "Morning."
+    # Ordinary bracketed words survive.
+    assert spoken_text("It's [roughly] noon.") == "It's [roughly] noon."

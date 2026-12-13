@@ -29,7 +29,7 @@ from gateway.platforms.event import MessageEvent, MessageType
 from . import tools as satellite_tools
 from .audio import StreamResampler, decode_file_to_pcm, float_to_pcm
 from .protocol import SAMPLE_RATE
-from .spoken import spoken_text
+from .spoken import spoken_text, time_tag
 from .server import Endpoint, SatelliteServer, ServerSettings, parse_networks
 
 logger = logging.getLogger(__name__)
@@ -49,8 +49,10 @@ PLATFORM_HINT = (
     "Hang up only with a real tool call. Never write the tool's name, or anything like it, in your "
     "reply: written words don't hang up, they get read aloud. If unsure, hang up.\n\n"
     "A message may start with [Identified by voice: Name]: the speaker recognised that person by "
-    "their voice. Never read the tag aloud. Without it you don't know who is speaking, so don't "
-    "guess a name.")
+    "their voice. Without it you don't know who is speaking, so don't guess a name.\n\n"
+    "Each message carries the time it was said, like [Sunday 13 December 2026, 12:38 pm AEDT]. The "
+    "newest one is now: answer the time or date from it, don't look it up.\n\n"
+    "Never read either tag aloud.")
 
 SPEAKER_TAG = "[Identified by voice: {name}] "
 
@@ -60,6 +62,15 @@ _MD = re.compile(r"[*_`#>~]|\[([^\]]*)\]\([^)]*\)")
 def _plain(text: str) -> str:
     # Reasoning first: the markdown pass would break the tags it is recognised by.
     return _MD.sub(lambda m: m.group(1) or "", spoken_text(text or "")).strip()
+
+
+def _now() -> datetime.datetime:
+    """Now in Hermes' configured time zone (the one its system prompt's date uses), else this machine's."""
+    try:
+        from hermes_time import now
+        return now()
+    except Exception:
+        return datetime.datetime.now().astimezone()
 
 
 def _float(extra, key, env, default):
@@ -290,6 +301,8 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
         # adapter metadata on native messages (all but WhatsApp's), so a turn_author can't be set.
         source = self.build_source(chat_id=ep.endpoint_id, chat_name=ep.name, chat_type="dm",
                                    user_id=ep.endpoint_id, user_name=ep.name, thread_id=ep.thread_id)
+        # The time it was said, then who said it (the voice tag stays first: memory reads it there).
+        text = time_tag(_now()) + text
         person = getattr(ep, "person", None)
         if person is not None:
             text = SPEAKER_TAG.format(name=person.name) + text

@@ -8,6 +8,7 @@ template, so only ``</think>`` reaches the output), and a ``/reasoning show`` ðŸ
 
 from __future__ import annotations
 
+import datetime
 import re
 
 _NAMES = ("think", "thinking", "reasoning", "thought", "REASONING_SCRATCHPAD",
@@ -43,6 +44,21 @@ _HANGUP_TEXT = re.compile(
 # The voice-ID tag the plugin puts in front of a recognised person's message, if the model echoes it.
 # "[Speaker: Name]" is the older form.
 _SPEAKER_TAG = re.compile(r"\[\s*(?:Speaker|Identified by voice)\s*:[^\]\n]{0,60}\]\s*", re.IGNORECASE)
+# The time tag on each spoken message ("[Sunday 13 December 2026, 12:38 pm AEDT]"), if the model echoes it.
+_TIME_TAG = re.compile(r"\[\s*[A-Z][a-z]+day \d{1,2} [A-Z][a-z]+ \d{4}, \d{1,2}:\d\d [ap]m(?: [^\]\n]{1,10})?\s*\]\s*",
+                       re.IGNORECASE)
+
+
+def time_tag(now: datetime.datetime) -> str:
+    """The tag stamped on each spoken message: when it was said, in 12-hour time with its zone.
+
+    12-hour with am/pm is the form a small model reads back correctly ("12:38" from a tool came out
+    as "ten thirty-eight PM"); noon is 12:00 pm, midnight 12:00 am.
+    """
+    hour = now.hour % 12 or 12
+    zone = now.tzname() or ""
+    zone = f" {zone}" if zone and zone[0] not in "+-" else ""  # "+11" says less than no zone at all
+    return (f"[{now:%A} {now.day} {now:%B %Y}, {hour}:{now:%M} {'am' if now.hour < 12 else 'pm'}{zone}] ")
 
 
 def has_text_hangup(text: str) -> bool:
@@ -68,5 +84,6 @@ def spoken_text(text: str) -> str:
     text = _REASONING_LINES.sub(" ", text)
     text = _HANGUP_TEXT.sub(" ", text)
     text = _SPEAKER_TAG.sub("", text)
+    text = _TIME_TAG.sub("", text)
     text = _SILENCE.sub("", text.strip())
     return re.sub(r"[ \t]{2,}", " ", text).strip()

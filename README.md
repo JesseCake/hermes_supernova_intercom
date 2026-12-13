@@ -42,6 +42,7 @@ sends a unique id when it connects (`kitchen`, `lounge`, ...); that id is how He
 | **Never silent for long** | A short cue while a tool runs ("Searching.", "Checking my notes."), "Just a moment" if the first words are slow, "Still working on it" on long jobs. |
 | **Announcements** | Anything Hermes sends to a speaker outside a conversation (a cron job, a reminder, a message from another agent) is spoken; reply and the conversation carries on. |
 | **Fast speech-to-text** | NVIDIA Parakeet on the CPU: about 0.1 s for a spoken command, where Whisper takes about 1 s. A list of names and words (people, pets, streets) it listens for. Whisper is one setting away. |
+| **Always knows the time** | Each message is stamped with when it was said (`[Sunday 13 December 2026, 12:38 pm AEDT]`), so the time is answered straight away, without a tool call. |
 | **Voice ID** | Recognises who is talking, so the agent knows it's Jesse and not Dean. Enrol through the speakers in 20 seconds. |
 | **Fast on a Jetson** | The system prompt is kept byte-identical between wakes so llama-server resumes from its cache instead of reprocessing 20-30K tokens. |
 
@@ -368,8 +369,8 @@ speaker is a Hermes chat whose id is the speaker's id.
    from before speech was detected, is complete, and the speaker is told `THNK`.
 3. **Transcription and voice ID**, at the same time: Parakeet (or Hermes' Whisper) writes
    the text while the voice is compared with everyone enrolled.
-4. **The turn.** The text, tagged with the speaker's name if recognised, goes to Hermes like any
-   chat message. Hermes runs the agent with the voice profile's model, tools and memory.
+4. **The turn.** The text, stamped with the time and tagged with the speaker's name if recognised,
+   goes to Hermes like any chat message (see below). Hermes runs the agent with the voice profile's model, tools and memory.
 5. **Speaking.** As the model writes, each finished sentence is synthesised (Piper) and streamed to
    the speaker as `TTS0`. Model reasoning is stripped from anything spoken. While a tool runs, a cue
    fills the silence. If you talk over it (`INT0`), queued speech is dropped and the turn interrupted.
@@ -377,6 +378,23 @@ speaker is a Hermes chat whose id is the speaker's id.
    `end_conversation`, which closes the speaker (`CLOS`) after the last sentence. It can't hang up
    straight after asking a question, and if the model writes `<end_conversation>` as text instead of
    calling the tool, the plugin hangs up anyway and doesn't speak the tag.
+
+### The time on every message
+
+Hermes tells the agent only the date. Asked the time, a small model calls a tool, takes a couple of
+seconds, and can still misread its 24-hour answer: "12:38" came out as "ten thirty-eight PM". So each
+spoken message goes to the agent stamped with when it was said, in 12-hour time with the zone from
+Hermes' `timezone` setting (else this machine's):
+
+```
+[Identified by voice: Jesse] [Sunday 13 December 2026, 12:38 pm AEDT] what time is it?
+```
+
+The stamp stays in the conversation's history, so earlier messages keep their own times ("you
+asked about the train twenty minutes ago") and the prompt cache isn't disturbed: only the newest
+message is new. The voice instructions say the newest stamp is now and never to read either tag
+aloud; if the model echoes one anyway, it isn't spoken. The voice tag stays first, where the
+supernova-memory plugin reads it.
 
 ### Keeping the prompt cache warm
 
