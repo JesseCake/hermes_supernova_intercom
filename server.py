@@ -114,6 +114,7 @@ class Endpoint:
     turn_interrupted: bool = False  # barge-in during the current turn: drop the rest of its speech
     turn_texts: list = field(default_factory=list)  # reply text seen without audio (fallback)
     end_requested: bool = False
+    closing_turn: bool = False  # the user's message only closed the conversation ("thanks, that's all")
     announcement: str = ""  # what the current session opened with, if it was an announcement
     pending_announcements: collections.deque = field(default_factory=collections.deque)
     person: Any = None  # voiceid.Match of whoever spoke the current turn, or None when unknown

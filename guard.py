@@ -14,6 +14,7 @@ It also enforces "a reply that ends with a question never hangs up": if the text
 from __future__ import annotations
 
 import json
+import re
 import logging
 from typing import Any, Optional
 
@@ -110,3 +111,38 @@ def _cancel_hangup() -> None:
                 return
     except Exception:
         logger.debug("could not cancel hang-up", exc_info=True)
+
+
+# ── closings ───────────────────────────────────────────────────────────────────
+# A message that only closes the conversation ("thanks, that's all", "no that's okay, goodbye").
+# When the agent answers one without hanging up and without asking anything, the plugin hangs up.
+_CLOSING = re.compile(
+    r"\b(?:thanks|thank you|thankyou|cheers|ta|bye|goodbye|good bye|bye bye|goodnight|good night|"
+    r"see you|see ya|talk (?:to you )?(?:soon|later)|that'?s all|that is all|that'?ll be all|that'?s it|"
+    r"that'?s everything|that'?s the end|nothing else|all good|all done|we'?re done|i'?m done|"
+    r"no worries|i'?m good|that'?ll do|(?:i )?don'?t need anything else|nothing more|hang up|end (?:the )?(?:call|conversation)|finish (?:the )?conversation)\b")
+# Words that can sit around a closing without asking for anything.
+_FILLER = frozenset("""
+    a all alright and appreciate appreciated awesome be brilliant call cheers conversation cool
+    done end everything excellent fab fantastic fine for good great have heaps help helpful i i'm
+    it it's just legend lot lovely mate much nice no nope now ok okay perfect please really right
+    so sorted super sweet test that that's the then thing this to too very was wonderful yeah yep
+    yes you your day night morning evening wow cold
+    """.split())
+_REQUEST = re.compile(
+    r"\b(?:can|could|would|will|what|when|where|how|why|who|which|whats|tell|turn|set|add|remind|"
+    r"play|check|find|show|open|send|start|stop|also|another|more|but|wait|actually|tomorrow)\b")
+
+
+def is_closing(text: str) -> bool:
+    """True when *text* (what the user said, without tags) only closes the conversation."""
+    from .spoken import spoken_text
+
+    said = spoken_text(text or "").lower().replace("’", "'")
+    if not said or "?" in said:
+        return False
+    words = re.sub(r"[^a-z' ]+", " ", said)
+    if not _CLOSING.search(words) or _REQUEST.search(words):
+        return False
+    rest = _CLOSING.sub(" ", words).split()
+    return len([w for w in rest if w.strip("'") not in _FILLER]) <= 1

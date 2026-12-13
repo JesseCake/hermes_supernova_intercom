@@ -376,8 +376,12 @@ speaker is a Hermes chat whose id is the speaker's id.
    fills the silence. If you talk over it (`INT0`), queued speech is dropped and the turn interrupted.
 6. **Next turn or hang-up.** After the reply the speaker listens again. The agent ends the call with
    `end_conversation`, which closes the speaker (`CLOS`) after the last sentence. It can't hang up
-   straight after asking a question, and if the model writes `<end_conversation>` as text instead of
-   calling the tool, the plugin hangs up anyway and doesn't speak the tag.
+   straight after asking a question. Small models don't always make the call, so the plugin also
+   hangs up when:
+   - the model writes the call or a stage direction as text instead (`<end_conversation>`,
+     `[Call ended]`, `*hangs up*`), which is never spoken;
+   - your message only closed the conversation ("thanks, that's all", "no that's okay, goodbye")
+     and the reply doesn't ask you anything. "Thanks, and what about tomorrow?" doesn't count.
 
 ### The time on every message
 

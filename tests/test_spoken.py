@@ -20,6 +20,11 @@ spoken = importlib.import_module(f"{PLUGIN.name}.spoken")
     ("Goodbye.\nend_conversation", "Goodbye."),
     ("Goodbye.\n*end_conversation*", "Goodbye."),
     ('Bye.<tool_call>{"name": "end_conversation"}</tool_call>', "Bye."),
+    ("Glad to hear it. Have a great day! [Call ended — voice session closed]",  # seen 2026-12-13
+     "Glad to hear it. Have a great day!"),
+    ("Bye! *hangs up*", "Bye!"),
+    ("See you. (Ending the call.)", "See you."),
+    ("[Conversation ended]", ""),
 ])
 def test_text_hangup_caught(text, left):
     assert spoken.has_text_hangup(text)
@@ -31,6 +36,9 @@ def test_text_hangup_caught(text, left):
     "I'll end the conversation now.",
     "The end_conversation tool hangs up the speaker.",
     "Ending the conversation (as you asked).",
+    "I can book you a taxi (the call ends when you arrive).",
+    "Your booking (call closed at five) is set.",
+    "She said (she hung up on me) it was fine.",
 ])
 def test_prose_left_alone(text):
     assert not spoken.has_text_hangup(text)

@@ -30,14 +30,21 @@ _SILENCE = re.compile(r"(?:^|\n)\W*(?:\[SILENT\]|SILENT|NO[_ ]REPLY)\W*\Z", re.I
 # emit the call in a form llama-server's parser doesn't recognise): ``<end_conversation>``,
 # ``<end_conversation/>``, ``<tool_call>{"name": "end_conversation"...}</tool_call>``,
 # ``<function=end_conversation></function>``, ``end_conversation()``, ``[end_conversation]``,
-# ``(end_conversation)``, and the bare name alone on a line.
+# ``(end_conversation)``, the bare name alone on a line, and a stage direction in brackets or
+# asterisks: ``[Call ended — voice session closed]``, ``*hangs up*``, ``(ending the call)``.
 _HANGUP_TEXT = re.compile(
     r"<tool_call>(?:(?!</tool_call>).)*?end_conversation.*?(?:</tool_call>|\Z)"
     r"|<function=end_conversation>(?:\s*</function>)?"
     r"|</?\s*end_conversation\s*/?>"
     r"|[\[(*]\s*end_conversation\s*[\])*]"
     r"|`?\bend_conversation\s*\(\s*(?:\{\s*\})?\s*\)`?"
-    r"|^[ \t]*`?end_conversation`?[ \t.]*$",
+    r"|^[ \t]*`?end_conversation`?[ \t.]*$"
+    r"|[\[(*]\s*(?:the\s+|voice\s+)?(?:call|conversation|session)\s+(?:ended|closed|terminated)\b"
+    r"(?:\s*[—–:;,.\-]\s*[^\[\]()*\n]{0,40})?\s*[\])*]"
+    r"|[\[(*]\s*(?:hangs?|hanging|hung)\s+up(?:\s+the\s+(?:call|phone))?\b"
+    r"(?:\s*[—–:;,.\-]\s*[^\[\]()*\n]{0,40})?\s*[\])*]"
+    r"|[\[(*]\s*(?:ending|ends|closing|end)\s+(?:the\s+)?(?:call|conversation|session)\b"
+    r"(?:\s*[—–:;,.\-]\s*[^\[\]()*\n]{0,40})?\s*[\])*]",
     re.DOTALL | re.IGNORECASE | re.MULTILINE)
 
 

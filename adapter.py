@@ -41,13 +41,13 @@ PLATFORM_HINT = (
     "YOU ARE IN VOICE MODE on a smart speaker. Everything you write is read aloud. Reply in one or "
     "two short spoken sentences: no markdown, lists, emoji, code or URLs; say numbers and times the "
     "way a person would.\n\n"
-    "The speaker keeps listening until you hang up with the end_conversation tool. Every reply ends "
-    "one of two ways:\n"
-    "- Done (answered, confirmed, thanks, goodbye): write your reply, then make the "
-    "end_conversation tool call in the same turn.\n"
-    "- You need more from the user: end with one question, and don't hang up.\n\n"
-    "Hang up only with a real tool call. Never write the tool's name, or anything like it, in your "
-    "reply: written words don't hang up, they get read aloud. If unsure, hang up.\n\n"
+    "The speaker stays open until you call the end_conversation tool. When the user is done "
+    "(thanks, that's all, goodbye) or their request is finished, write a short reply and call "
+    "end_conversation in the same turn. For example:\n"
+    "- User: \"Thanks, that's all.\" You: \"You're welcome!\" and call end_conversation.\n"
+    "- User: \"Turn off the lights.\" You: \"Done, they're off.\" and call end_conversation.\n"
+    "If you need an answer from the user, end with a question and leave the speaker open. Only the "
+    "tool call hangs up: anything you write about hanging up is read aloud.\n\n"
     "A message may start with [Identified by voice: Name]: the speaker recognised that person by "
     "their voice. Without it you don't know who is speaking, so don't guess a name.\n\n"
     "Each message carries the time it was said, like [Sunday 13 December 2026, 12:38 pm AEDT]. The "
@@ -301,6 +301,8 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
         # adapter metadata on native messages (all but WhatsApp's), so a turn_author can't be set.
         source = self.build_source(chat_id=ep.endpoint_id, chat_name=ep.name, chat_type="dm",
                                    user_id=ep.endpoint_id, user_name=ep.name, thread_id=ep.thread_id)
+        from .guard import is_closing
+        ep.closing_turn = is_closing(text)
         # The time it was said, then who said it (the voice tag stays first: memory reads it there).
         text = time_tag(_now()) + text
         person = getattr(ep, "person", None)
@@ -387,6 +389,11 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
             return set()
         from .cues import all_phrases
         return all_phrases(self._cues)
+
+    def user_closed(self, chat_id: str) -> bool:
+        """The current turn's message only closed the conversation ("thanks, that's all")."""
+        ep = self.server.get(chat_id)
+        return ep is not None and ep.session_active and ep.closing_turn
 
     def cancel_end(self, chat_id: str) -> bool:
         """Undo ``request_end`` for the current turn (the reply ended with a question)."""

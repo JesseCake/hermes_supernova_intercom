@@ -16,12 +16,9 @@ TOOLSET = "supernova_satellite"
 ADAPTERS: "weakref.WeakSet[Any]" = weakref.WeakSet()
 
 _DESCRIPTION = (
-    "Hang up the smart speaker. Use it when the request is resolved or the user says goodbye, "
-    "'that's all', 'thanks' and so on. Say a brief goodbye in your reply text and call this tool in "
-    "the same turn: the reply is spoken first, then the speaker closes. Saying you'll hang up "
-    "without calling it leaves the speaker open. Don't call it right after asking the user a "
-    "question: if your reply ends with a question, the user needs to answer it, so leave the "
-    "speaker open. It takes no arguments: call it with an empty argument object.")
+    "Hang up the smart speaker once your reply has been spoken. Call it in the same turn as your "
+    "reply when the user is done (thanks, that's all, goodbye) or their request is finished. Not "
+    "when your reply asks the user something. No arguments.")
 
 
 def end_conversation(args: dict | None = None, **_: Any) -> str:
@@ -45,24 +42,37 @@ def end_conversation(args: dict | None = None, **_: Any) -> str:
 
 
 def hangup_written_as_text(response_text: str = "", platform: str = "", **_: Any) -> Optional[str]:
-    """``transform_llm_output``: the model wrote the call as text (``...<end_conversation>``) instead
-    of calling the tool. Hang up anyway, and return the reply without it: the rewrite is what Hermes
-    stores, so later turns don't see (and copy) the text form."""
-    from .guard import ends_with_question
+    """``transform_llm_output``: hang up when the model meant to but didn't call the tool.
+
+    - It wrote the call as text (``...<end_conversation>``, ``[Call ended]``): hang up, and return
+      the reply without it, since the rewrite is what Hermes stores and later turns would copy it.
+    - The user only closed the conversation ("thanks, that's all") and the reply asks nothing back:
+      small models say goodbye and stop without the call. Hang up after the reply is spoken.
+
+    A reply that ends with a question never hangs up: the user needs to answer it.
+    """
+    from .guard import SILENCE, ends_with_question
     from .spoken import has_text_hangup, strip_text_hangup
 
-    if str(platform or "") != PLATFORM or not has_text_hangup(response_text or ""):
+    if str(platform or "") != PLATFORM:
         return None
-    cleaned = strip_text_hangup(response_text)
-    if not ends_with_question(cleaned):
-        from gateway.session_context import get_session_env
+    written = has_text_hangup(response_text or "")
+    cleaned = strip_text_hangup(response_text) if written else (response_text or "")
+    if cleaned.strip() == SILENCE or ends_with_question(cleaned):
+        return (cleaned or "Goodbye.") if written else None
+    from gateway.session_context import get_session_env
 
-        chat_id = get_session_env("HERMES_SESSION_CHAT_ID", "")
-        if chat_id and any(adapter.request_end(chat_id) for adapter in list(ADAPTERS)):
+    chat_id = get_session_env("HERMES_SESSION_CHAT_ID", "")
+    adapters = list(ADAPTERS)
+    if written:
+        if chat_id and any(adapter.request_end(chat_id) for adapter in adapters):
             logger.info("satellite %s: end_conversation written as text; hanging up", chat_id)
         else:
             logger.warning("end_conversation written as text, but no live speaker session to hang up")
-    return cleaned or "Goodbye."
+        return cleaned or "Goodbye."
+    if chat_id and any(adapter.user_closed(chat_id) and adapter.request_end(chat_id) for adapter in adapters):
+        logger.info("satellite %s: the user closed and the reply asks nothing; hanging up after it", chat_id)
+    return None
 
 
 def register_tools(ctx) -> None:
