@@ -287,6 +287,12 @@ class SatelliteServer:
         ep.endpointer.reset()
         if was_active:
             self.send(ep, P.CLOS)
+            closed = getattr(self.hooks, "on_session_closed", None)
+            if closed is not None:
+                try:
+                    closed(ep)
+                except Exception:
+                    logger.debug("satellite %s: session-closed hook failed", ep.endpoint_id, exc_info=True)
         self._deliver_next_announcement(ep)
 
     def _arm_idle(self, ep: Endpoint) -> None:

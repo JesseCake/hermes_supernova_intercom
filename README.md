@@ -410,7 +410,9 @@ out: the next wake then reprocesses everything, about 25 s to a minute before th
 Install [hermes_llama_cache](https://github.com/JesseCake/hermes_llama_cache) in the voice profile
 for this. It keeps the prompt start byte-identical between conversations (this plugin used to) and
 saves it on the server, then loads it back into the voice slot whenever a conversation starts:
-about 0.3 s, however the slot was used in between. Give the voice agent its own slot (`id_slot` in
+about 0.3 s, however the slot was used in between. When a speaker hangs up (and no other speaker is
+mid-conversation), this plugin asks it to load the start back straight away, so the next wake
+continues from the slot with nothing to load. Give the voice agent its own slot (`id_slot` in
 the provider's `extra_body`).
 
 ### Voice ID

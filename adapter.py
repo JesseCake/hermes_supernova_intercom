@@ -15,6 +15,7 @@ import datetime
 import logging
 import os
 import re
+import sys
 import tempfile
 import wave
 from typing import Any, Optional
@@ -71,6 +72,16 @@ def _now() -> datetime.datetime:
         return now()
     except Exception:
         return datetime.datetime.now().astimezone()
+
+
+def _llama_cache_reload():
+    """``reload_last_start`` from the llama-cache plugin if Hermes loaded it, else None. Found by what
+    it offers, not by name, so this plugin doesn't depend on it."""
+    for module in list(sys.modules.values()):
+        fn = getattr(module, "reload_last_start", None)
+        if callable(fn) and getattr(module, "__name__", "").endswith(".cache") and hasattr(module, "CACHE"):
+            return fn
+    return None
 
 
 def _float(extra, key, env, default):
@@ -340,6 +351,16 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
     async def on_registry_change(self, ep: Endpoint, online: bool) -> None:
         if not online:
             self._session_keys.pop(ep.endpoint_id, None)
+
+    def on_session_closed(self, ep: Endpoint) -> None:
+        """A conversation ended. With the llama-cache plugin loaded and no other speaker mid-conversation
+        (they share the voice slot), have it load the voice agent's saved prompt start back into the
+        slot now, so the next wake continues straight from it."""
+        if any(other.session_active for other in self.server.endpoints() if other is not ep):
+            return
+        reload_last_start = _llama_cache_reload()
+        if reload_last_start is not None:
+            reload_last_start(PLATFORM_NAME)
 
     def _arm_watchdog(self, ep: Endpoint, turn_token: str) -> None:
         """Never leave a speaker stuck in THINKING if a turn ends without the completion hook."""
