@@ -10,10 +10,16 @@ messages. So one changed byte anywhere in the system prompt (or in the tool list
 it) means the whole prompt, tools included, is processed again: 20-30K tokens, close to a minute on
 a Jetson.
 
-Here the volatile tail is moved out of the system message into a context block at the top of the
-first user message. The system message and tools then stay byte-identical across wakes, so the
-slot resumes from the checkpoint at the first user message and only the new conversation is
-processed. Tools are also sorted by name so their order can't vary. The model sees the same text.
+Here the volatile tail is moved out of the system message into a context block of its own: a user
+message just before the conversation's first one. The system message and tools then stay
+byte-identical across wakes, and so does the block (until the date or the skills change), so the
+slot resumes from the checkpoint after it and only the new conversation is processed. Tools are also
+sorted by name so their order can't vary. The model sees the same text.
+
+The block used to be glued to the front of the first user message instead. Measured on the voice
+model, that cost every new session about 500 tokens of reprocessing (1.3-1.8 s to the first word,
+against 0.4-0.6 s as its own message): the checkpoint sits at the start of a message, so a block
+inside the first message was reprocessed along with what was said.
 
 Plugin middleware is registered per profile, so this applies to every request the voice agent makes,
 whatever platform the chat came from, and never to other profiles.
@@ -76,13 +82,9 @@ def _note_changes(system: str, tools: Any) -> None:
     _last.update(now)
 
 
-def _with_context(content: Any, context: str) -> Any:
-    block = f"{CONTEXT_OPEN}\n{context}\n{CONTEXT_CLOSE}\n\n"
-    if isinstance(content, str):
-        return block + content
-    if isinstance(content, list):
-        return [{"type": "text", "text": block}] + list(content)
-    return content
+def context_message(context: str) -> dict:
+    """The volatile tail as its own message, placed before the conversation's first user message."""
+    return {"role": "user", "content": f"{CONTEXT_OPEN}\n{context}\n{CONTEXT_CLOSE}"}
 
 
 def stabilize_prefix(request: Optional[dict] = None, **_: Any) -> Optional[dict]:
@@ -104,7 +106,7 @@ def stabilize_prefix(request: Optional[dict] = None, **_: Any) -> Optional[dict]
         u = next((i for i, m in enumerate(msgs) if isinstance(m, dict) and m.get("role") == "user"), None)
         if u is not None:
             msgs[0] = {**first, "content": stable}
-            msgs[u] = {**msgs[u], "content": _with_context(msgs[u].get("content"), volatile)}
+            msgs.insert(u, context_message(volatile))
             new["messages"] = msgs
         else:
             stable = first["content"]

@@ -386,9 +386,14 @@ tokens, close to a minute on a Jetson) is processed again. Hermes rebuilds the s
 every conversation, and its tail changes often: memory notes, the skills index, the date.
 
 So, for the voice agent only, the plugin moves that changing tail out of the system prompt into a
-context block at the top of the first user message, and sorts the tool list. The system prompt and
-tools are then identical on every wake; only the new conversation is processed. The model sees the
-same text. If something still changes them, the log says why (see Troubleshooting).
+context message of its own, just before the first thing said, and sorts the tool list. The system
+prompt, tools and context message are then identical on every wake (until the date or the skills
+change, which costs only the context message, about 1,400 tokens); only what was said is processed.
+The model sees the same text. If something still changes the system prompt or tools, the log says
+why (see Troubleshooting).
+
+The context has to be a message of its own: glued to the front of the first user message, it was
+reprocessed with it on every wake, about 500 tokens and a second before the first words.
 
 ### Voice ID
 
