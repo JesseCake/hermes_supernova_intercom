@@ -83,3 +83,9 @@ def test_echoed_tags_are_not_spoken():
     assert spoken_text("[Sunday 13 December 2026, 9:07 am] Morning.") == "Morning."
     # Ordinary bracketed words survive.
     assert spoken_text("It's [roughly] noon.") == "It's [roughly] noon."
+
+
+def test_made_up_system_notes_are_not_spoken():
+    assert spoken_text("[System: Empty message content sanitised to satisfy protocol]") == ""  # seen 2026-12-13
+    assert spoken_text("[system: tool call follows] Checking now.") == "Checking now."
+    assert spoken_text("The system is fine [mostly].") == "The system is fine [mostly]."

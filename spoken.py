@@ -51,6 +51,9 @@ _HANGUP_TEXT = re.compile(
 # The voice-ID tag the plugin puts in front of a recognised person's message, if the model echoes it.
 # "[Speaker: Name]" is the older form.
 _SPEAKER_TAG = re.compile(r"\[\s*(?:Speaker|Identified by voice)\s*:[^\]\n]{0,60}\]\s*", re.IGNORECASE)
+# A system-style note the model makes up ("[System: Empty message content sanitised to satisfy
+# protocol]", seen 2026-12-13): never meant for the listener.
+_SYSTEM_NOTE = re.compile(r"\[\s*(?:system|note to self|internal)\s*:[^\]\n]{0,200}\]\s*", re.IGNORECASE)
 # The time tag on each spoken message ("[Sunday 13 December 2026, 12:38 pm AEDT]"), if the model echoes it.
 _TIME_TAG = re.compile(r"\[\s*[A-Z][a-z]+day \d{1,2} [A-Z][a-z]+ \d{4}, \d{1,2}:\d\d [ap]m(?: [^\]\n]{1,10})?\s*\]\s*",
                        re.IGNORECASE)
@@ -92,5 +95,6 @@ def spoken_text(text: str) -> str:
     text = _HANGUP_TEXT.sub(" ", text)
     text = _SPEAKER_TAG.sub("", text)
     text = _TIME_TAG.sub("", text)
+    text = _SYSTEM_NOTE.sub("", text)
     text = _SILENCE.sub("", text.strip())
     return re.sub(r"[ \t]{2,}", " ", text).strip()
