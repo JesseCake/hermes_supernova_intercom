@@ -31,8 +31,15 @@ def register_cli(parser: argparse.ArgumentParser) -> None:
     p.add_argument("--allow", default=None, metavar="IDS",
                    help="Only these satellite ids (comma separated). Default: every satellite on the LAN.")
     p.add_argument("--port", type=int, default=None, help="Listen port (default 10400)")
+    p.add_argument("--stt", choices=("parakeet", "whisper"), default=None,
+                   help="Speech-to-text engine: parakeet (fast, downloads about 110 MB) or Hermes' "
+                        "whisper (default parakeet)")
+    p.add_argument("--words", default=None, metavar="WORDS",
+                   help="Names and words for speech-to-text to listen for, comma separated "
+                        "(e.g. \"Dean,Chudney\"). Change later with: satellite words")
     p.add_argument("--whisper-model", default=None,
-                   help="faster-whisper model for speech-to-text (default base.en)")
+                   help="faster-whisper model, used by the whisper engine and as Parakeet's fallback "
+                        "(default base.en)")
     p.add_argument("--keep-thinking", action="store_true", default=None,
                    help="Leave the model's reasoning setting alone (default: turn thinking off)")
     p.add_argument("--no-cuda", action="store_true", help="Run Piper on the CPU")
@@ -46,6 +53,11 @@ def register_cli(parser: argparse.ArgumentParser) -> None:
                         "titles...), so they never evict the voice slot (default: the main agent's slot)")
     p.add_argument("--no-slot", action="store_true", help="Don't pin llama-server slots")
     p.add_argument("-y", "--yes", action="store_true", help="Ask nothing; use flags and defaults")
+    w = subs.add_parser("words", help="List, add or remove the names and words speech-to-text listens for",
+                        description="Names and words the speakers' speech-to-text should listen for "
+                                    "(people, pets, streets). Restart the gateway to apply changes.")
+    w.add_argument("action", nargs="?", choices=("list", "add", "remove"), default="list")
+    w.add_argument("words", nargs="*", help="Words or phrases (quote phrases with spaces)")
     subs.add_parser("disable", help="Stop this profile listening for satellites")
     e = subs.add_parser("enroll", aliases=["enrol"], help="Teach voice ID someone's voice through a speaker",
                         description="Then wake a speaker (any, or --speaker) and talk naturally for about "
@@ -76,7 +88,9 @@ def dispatch(args: argparse.Namespace) -> int:
         return voices(args)
     if cmd == "forget":
         return forget(args)
-    print("usage: hermes satellite {setup,disable,enroll,voices,forget}  (see --help)")
+    if cmd == "words":
+        return words(args)
+    print("usage: hermes satellite {setup,disable,enroll,voices,forget,words}  (see --help)")
     return 1
 
 
@@ -205,6 +219,52 @@ def _set(key: str, value) -> None:
 
     write_config_key(get_hermes_home() / "config.yaml", key, value)
     print(f"✓ {key}: {value}")
+
+
+def _fetch_parakeet() -> None:
+    from . import stt
+
+    if stt.model_ready():
+        print(f"✓ Parakeet model ready ({stt.model_dir()})")
+        return
+    print("  Downloading the Parakeet speech-to-text model (about 110 MB)...")
+    try:
+        print(f"✓ Parakeet model ready ({stt.ensure_model()})")
+    except Exception as exc:
+        print(f"⚠ Couldn't download Parakeet ({exc}). The speakers use Whisper until it's there; the "
+              "gateway retries on each start.")
+
+
+def _stt_cfg_words() -> list[str]:
+    from hermes_constants import get_hermes_home
+
+    cfg = _read_yaml(get_hermes_home() / "config.yaml")
+    stt_cfg = ((((cfg.get("platforms") or {}).get(PLATFORM_KEY.split(".")[-1]) or {})
+                .get("extra") or {}).get("stt") or {})
+    words = stt_cfg.get("words") if isinstance(stt_cfg, dict) else None
+    return [str(w) for w in words] if isinstance(words, list) else []
+
+
+def words(args: argparse.Namespace) -> int:
+    current = _stt_cfg_words()
+    if args.action == "list":
+        print("\n".join(current) if current else "No words yet. Add some: satellite words add Dean Chudney")
+        return 0
+    if not args.words:
+        print(f"Which words? e.g. satellite words {args.action} Chudney \"Flinders Street\"")
+        return 1
+    if args.action == "add":
+        have = {w.lower() for w in current}
+        new = current + [w.strip() for w in args.words if w.strip() and w.strip().lower() not in have]
+    else:
+        drop = {w.strip().lower() for w in args.words}
+        new = [w for w in current if w.lower() not in drop]
+    if new == current:
+        print("No change.")
+        return 0
+    _set(f"{PLATFORM_KEY}.extra.stt.words", new)
+    print("Restart the gateway to apply:  hermes gateway restart")
+    return 0
 
 
 def _resolve_voice(voice: str) -> str | None:
@@ -401,8 +461,25 @@ def setup(args: argparse.Namespace) -> int:
     if args.keep_thinking is None and interactive:
         keep_thinking = not _yes("Turn thinking off for fast replies?", True)
 
-    whisper = args.whisper_model or (_ask("Whisper model for speech-to-text", "base.en") if interactive
-                                     else "base.en")
+    current_stt = ((((cfg.get("platforms") or {}).get(PLATFORM_KEY.split(".")[-1]) or {})
+                    .get("extra") or {}).get("stt") or {})
+    current_stt = current_stt if isinstance(current_stt, dict) else {}
+    engine = args.stt
+    if engine is None and interactive:
+        answer = _ask("Speech-to-text: parakeet (fast, about 0.1 s) or whisper (about 1 s)",
+                      str(current_stt.get("engine") or "parakeet")).strip().lower()
+        engine = answer if answer in ("parakeet", "whisper") else "parakeet"
+    engine = engine or str(current_stt.get("engine") or "parakeet")
+    words = None
+    if args.words is not None:
+        words = [x.strip() for x in args.words.split(",") if x.strip()]
+    elif interactive:
+        have = ", ".join(current_stt.get("words") or [])
+        answer = _ask("Names and words to listen for, comma separated (people, pets, streets; "
+                      "Enter = keep)", have)
+        words = [x.strip() for x in answer.split(",") if x.strip()]
+    whisper = args.whisper_model or (_ask("Whisper model (the whisper engine, and Parakeet's fallback)",
+                                          "base.en") if interactive else "base.en")
     port = args.port
     if port is None and interactive:
         answer = _ask("Listen port", "10400")
@@ -460,6 +537,11 @@ def setup(args: argparse.Namespace) -> int:
         _set("agent.reasoning_effort", "none")
     _set("stt.provider", "local")
     _set("stt.local.model", whisper)
+    _set(f"{PLATFORM_KEY}.extra.stt.engine", engine)
+    if words is not None:
+        _set(f"{PLATFORM_KEY}.extra.stt.words", words)
+    if engine == "parakeet":
+        _fetch_parakeet()
     if voice:
         _set("tts.provider", "piper")
         _set("tts.piper.voice", voice)

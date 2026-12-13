@@ -41,6 +41,7 @@ sends a unique id when it connects (`kitchen`, `lounge`, ...); that id is how He
 | **Hanging up** | The agent ends the call itself (`end_conversation` tool) once you're done, or say "finish conversation", press the button, or stay quiet for 30 s. |
 | **Never silent for long** | A short cue while a tool runs ("Searching.", "Checking my notes."), "Just a moment" if the first words are slow, "Still working on it" on long jobs. |
 | **Announcements** | Anything Hermes sends to a speaker outside a conversation (a cron job, a reminder, a message from another agent) is spoken; reply and the conversation carries on. |
+| **Fast speech-to-text** | NVIDIA Parakeet on the CPU: about 0.1 s for a spoken command, where Whisper takes about 1 s. A list of names and words (people, pets, streets) it listens for. Whisper is one setting away. |
 | **Voice ID** | Recognises who is talking, so the agent knows it's Jesse and not Dean. Enrol through the speakers in 20 seconds. |
 | **Fast on a Jetson** | The system prompt is kept byte-identical between wakes so llama-server resumes from its cache instead of reprocessing 20-30K tokens. |
 
@@ -95,7 +96,9 @@ Piper voice for the speakers:
 Choice [1]:
 Which speakers may talk to it? Enter = every speaker on the LAN, or list ids (e.g. kitchen,lounge):
 Turn thinking off for fast replies? (Y/n):
-Whisper model for speech-to-text [base.en]:
+Speech-to-text: parakeet (fast, about 0.1 s) or whisper (about 1 s) [parakeet]:
+Names and words to listen for, comma separated (people, pets, streets; Enter = keep) []: Dean, Chudney
+Whisper model (the whisper engine, and Parakeet's fallback) [base.en]:
 Listen port [10400]:
 llama-server slot for voice at http://jetson.lan:8080/v1 (n = don't pin) [1]:
 Slot for your main agent, so it never uses the voice slot (n = leave it) [0]:
@@ -111,7 +114,9 @@ Piper's download cache. Options skip the matching question; `-y` asks nothing:
 | `--voice PATH` | keep current | Piper voice: your `.onnx` (with its `.onnx.json` beside it), or a stock voice name |
 | `--allow kitchen,lounge` | every speaker on the LAN | Only these speaker ids may talk |
 | `--port N` | 10400 | Listen port |
-| `--whisper-model NAME` | `base.en` | faster-whisper model for speech-to-text |
+| `--stt parakeet\|whisper` | `parakeet` | Speech-to-text engine (see [Speech-to-text](#speech-to-text)) |
+| `--words "Dean,Chudney"` | keep current | Names and words for speech-to-text to listen for |
+| `--whisper-model NAME` | `base.en` | faster-whisper model: the whisper engine, and Parakeet's fallback |
 | `--keep-thinking` | thinking off | Leave the model's reasoning setting alone |
 | `--slot N` | 1 | llama-server slot for voice conversations |
 | `--main-slot N` | 0 | llama-server slot for the main agent (written to `~/.hermes/config.yaml`) |
@@ -128,10 +133,14 @@ What it writes to the voice profile's `config.yaml` (you can also write this by 
 platforms:
   supernova_satellite:
     enabled: true
+    extra:
+      stt:
+        engine: parakeet                # or whisper
+        words: [Dean, Chudney]          # names and words to listen for
 agent:
   reasoning_effort: none                # thinking off for fast first words
 stt:
-  provider: local                       # faster-whisper on the Hermes machine
+  provider: local                       # faster-whisper: the whisper engine, and Parakeet's fallback
   local:
     model: base.en
 tts:
@@ -267,6 +276,58 @@ stranger accepted. To check them on your own voices, record a few `<name>_<n>.wa
 (16 kHz mono, ideally through different speakers) and run
 `python scripts/eval_voiceid.py ~/recordings --stranger someone_else.wav`.
 
+### Speech-to-text
+
+Two engines, chosen in `config.yaml` (or with `satellite setup --stt`):
+
+```yaml
+platforms:
+  supernova_satellite:
+    extra:
+      stt:
+        engine: parakeet        # parakeet (default) or whisper
+        words:                  # names and words to listen for, used by either engine
+          - Dean
+          - Chudney
+          - Flinders Street
+        words_boost: 1.5        # Parakeet only: how hard to lean towards them (0-4)
+        threads: 4              # Parakeet only: CPU threads
+```
+
+- **parakeet** (default): NVIDIA's Parakeet TDT 110M, run by sherpa-onnx (already installed for voice
+  ID) on the CPU. It only processes what was said, where Whisper always processes a 30-second window,
+  so a spoken command takes about 0.1 s instead of about 1 s. The model (about 110 MB) is downloaded by
+  `satellite setup`, or on the first gateway start, into `~/.cache/hermes-supernova-satellite/`, and
+  checked against pinned checksums. Until it's there, or if it ever fails, the speakers use Whisper.
+- **whisper**: Hermes' own speech-to-text, with its `stt.local` settings (model, language and so on).
+
+**The words list** is for names a general model doesn't know, or spells the common way: people, pets,
+streets, stations. Parakeet leans towards them as it decodes; Whisper is given them as its prompt.
+Add and remove words with:
+
+```bash
+voice satellite words                         # list them
+voice satellite words add Chudney "Flinders Street"
+voice satellite words remove Chudney
+hermes gateway restart                        # apply
+```
+
+Keep the list to words that actually get misheard. `words_boost` above about 2 makes Parakeet hear
+the words where they weren't said; 1.5 fixed "Chutney" → "Chudney" and "Dane" → "Dean" with no
+side effects on our recordings.
+
+**How they compare.** On 16 real recordings from our speakers (two people, three speakers), on a
+Jetson Orin NX CPU:
+
+| | Whisper base.en | Parakeet 110M |
+|---|---|---|
+| Short commands (1-6 s) | 0.9-1.3 s | 0.04-0.17 s |
+| Longer speech (11-19 s) | 1.6-2.4 s | 0.3-0.6 s |
+| Accuracy | | about the same; both slip on one-word mumbles |
+
+Whisper also invented "Ta-da. Ta-da. Ta-da..." from 0.7 s of noise and took 18 s doing it; Parakeet
+returned nothing.
+
 ### Keeping it fast
 
 - **Context:** Hermes needs at least 64K context, so start llama-server with `-c 65536` or more.
@@ -305,7 +366,7 @@ speaker is a Hermes chat whose id is the speaker's id.
 2. **Listening.** The speaker opens its mic (`MIC1`) and streams audio, which goes through Silero
    VAD. After 0.7 s of silence (or `STOP` from a push-to-talk button) the utterance, plus 1 s of audio
    from before speech was detected, is complete, and the speaker is told `THNK`.
-3. **Transcription and voice ID**, at the same time: Hermes' speech-to-text (faster-whisper) writes
+3. **Transcription and voice ID**, at the same time: Parakeet (or Hermes' Whisper) writes
    the text while the voice is compared with everyone enrolled.
 4. **The turn.** The text, tagged with the speaker's name if recognised, goes to Hermes like any
    chat message. Hermes runs the agent with the voice profile's model, tools and memory.
@@ -398,8 +459,13 @@ supernova_satellite:<id>`); a separate `hermes send` process isn't connected to 
 Hermes reads straight from the process environment come from the *default* profile's `.env` under a
 shared gateway, not the voice profile's.
 
-**Transcription fails.** `transcription failed: ...` comes from Hermes' speech-to-text; check
-`stt.provider` and that the faster-whisper model downloaded.
+**Transcription fails.** `Parakeet could not load; using Whisper` in the gateway log: the model
+didn't download or verify; run `voice satellite setup` again to fetch it, or set `stt.engine:
+whisper`. `transcription failed: ...` comes from Hermes' Whisper; check `stt.provider` and that the
+faster-whisper model downloaded.
+
+**A name keeps coming out wrong.** Add it: `voice satellite words add Chudney`, then restart the
+gateway.
 
 ## Development
 
@@ -429,9 +495,10 @@ the file for `VOICEID_TEST_AUDIO`, `VOICEID_TEST_MODEL` and `VOICEID_TEST_VAD`).
 | `prefix.py` | Keeps the system prompt and tool list byte-identical across wakes |
 | `guard.py` | Keeps the turn after a hang-up silent; no hang-up after a question |
 | `spoken.py` | Strips model reasoning and tags from anything spoken |
+| `stt.py` | Speech-to-text: Parakeet download and decoding, the words list, Whisper's prompt |
 | `voiceid.py` | Voice ID: model download, voiceprint store, matching, enrolment |
 | `enrol.py` | Hand-off between `satellite enroll` and the gateway |
-| `cli.py` | `satellite setup` / `disable` / `enroll` / `voices` / `forget` |
+| `cli.py` | `satellite setup` / `disable` / `enroll` / `voices` / `forget` / `words` |
 | `scripts/eval_voiceid.py` | Tune voice ID thresholds on your own recordings |
 
 Not ported from Supernova yet: relay sessions (handing a conversation between agents).
@@ -442,4 +509,8 @@ MIT: see [LICENSE](LICENSE).
 
 This covers the plugin's own code. Piper, the voice ID model (downloaded from the sherpa-onnx
 releases) and any Piper voices you use are installed separately and keep their own licences.
+
+The speech-to-text model is [NVIDIA's Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m),
+licensed under [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/), in the int8 ONNX
+conversion published by sherpa-onnx; it is downloaded at setup, not included here.
 Recent Piper releases are GPL-3.0, so check that licence before bundling Piper with this plugin.

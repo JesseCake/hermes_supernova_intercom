@@ -70,6 +70,11 @@ def register(ctx) -> None:
     except Exception:
         logger.warning("Supernova satellites: failed to register the text hang-up fallback", exc_info=True)
     try:
+        from .stt import pre_transcription
+        ctx.register_hook("pre_transcription", pre_transcription)
+    except Exception:
+        logger.warning("Supernova satellites: failed to register the Whisper words prompt", exc_info=True)
+    try:
         from .cues import on_tool_start
         ctx.register_hook("on_tool_start", on_tool_start)
     except Exception:

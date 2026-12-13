@@ -5,8 +5,9 @@ version: 0.2.0
 description: >
   Voice satellites (smart speakers) for Hermes. Runs the Supernova satellite TCP server
   (port 10400) so the existing supernova_satellite_linux and M5 Atom Echo clients talk to
-  Hermes unchanged: wake word or button, local VAD and Whisper, spoken replies, barge-in,
-  hang-up, and announcements from cron or send_message. Voice ID recognises who is speaking
+  Hermes unchanged: wake word or button, local VAD and speech-to-text, spoken replies, barge-in,
+  hang-up, and announcements from cron or send_message. Speech-to-text is NVIDIA Parakeet
+  (fast on a CPU) or Hermes' Whisper, with a list of names to listen for. Voice ID recognises who is speaking
   (enrol with `<profile> satellite enroll NAME`) and tells the agent and its memory.
 author: Jesse
 provides_tools:

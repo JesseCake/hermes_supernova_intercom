@@ -117,7 +117,10 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
         self.settings, self.turn_timeout_s = settings_from_config(config)
         self.server = SatelliteServer(self, self.settings)
         from .cues import build_cues
+        from .stt import settings_from_extra
         self._cues = build_cues(getattr(config, "extra", None) or {})
+        self.stt = settings_from_extra(getattr(config, "extra", None) or {})
+        self._parakeet = None  # stt.Parakeet once it has loaded; Whisper until then
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._session_keys: dict[str, str] = {}  # endpoint_id -> Hermes session key of its live turn
         self._watchdogs: dict[str, asyncio.Task] = {}
@@ -145,6 +148,7 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
             return False
         self._loop = asyncio.get_running_loop()
         self.server.voice = self._make_voice()
+        self._start_parakeet()
         self._mark_connected()
         self._wire_plugin_handlers(None)
         self._warm_greeting()
@@ -189,6 +193,29 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
         asyncio.get_running_loop().run_in_executor(None, _warm)
         return service
 
+    def _start_parakeet(self) -> None:
+        """Load Parakeet (downloading it the first time) in the background. Until it's ready, or if it
+        can't load, the speakers use Hermes' Whisper, so a missing model never stops them."""
+        if self.stt.engine != "parakeet":
+            logger.info("Supernova satellites: speech-to-text is Hermes' Whisper%s",
+                        f" (listening for {', '.join(self.stt.words)})" if self.stt.words else "")
+            return
+        try:
+            import sherpa_onnx  # noqa: F401
+        except ImportError:
+            logger.warning("Supernova satellites: Parakeet needs the sherpa-onnx package; using Whisper")
+            return
+        from .stt import Parakeet
+        engine = Parakeet(self.stt)
+
+        def _load():
+            try:
+                engine.load()
+                self._parakeet = engine
+            except Exception:
+                logger.warning("Supernova satellites: Parakeet could not load; using Whisper", exc_info=True)
+        asyncio.get_running_loop().run_in_executor(None, _load)
+
     async def disconnect(self) -> None:
         self._mark_disconnected()
         for task in self._watchdogs.values():
@@ -224,7 +251,19 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
         return await asyncio.to_thread(synthesize_to_pcm, _plain(text))
 
     async def transcribe(self, audio: np.ndarray) -> str:
+        parakeet = self._parakeet
+        if parakeet is not None:
+            try:
+                return await asyncio.to_thread(parakeet.transcribe, audio)
+            except Exception:
+                logger.warning("Supernova satellites: Parakeet failed on this utterance; trying Whisper",
+                               exc_info=True)
+        return await self._transcribe_whisper(audio)
+
+    async def _transcribe_whisper(self, audio: np.ndarray) -> str:
         from speech.transcription.transcriber import transcribe_audio
+
+        from .stt import clear_whisper_prompt, set_whisper_prompt, whisper_prompt
 
         fd, path = tempfile.mkstemp(prefix="satellite-utt-", suffix=".wav")
         os.close(fd)
@@ -234,8 +273,10 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
                 wf.setsampwidth(2)
                 wf.setframerate(SAMPLE_RATE)
                 wf.writeframes(float_to_pcm(audio))
+            set_whisper_prompt(path, whisper_prompt(self.stt.words))
             result = await asyncio.to_thread(transcribe_audio, path, None, "gateway")
         finally:
+            clear_whisper_prompt(path)
             with contextlib.suppress(OSError):
                 os.unlink(path)
         if not result.get("success"):
