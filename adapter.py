@@ -380,6 +380,12 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
 
         self._watchdogs[ep.endpoint_id] = asyncio.get_running_loop().create_task(_watch())
 
+    def said_anything(self, chat_id: str) -> bool:
+        """Whether this turn's reply has started: spoken audio, or reply text waiting to be spoken.
+        Tool cues don't count."""
+        ep = self.server.get(chat_id)
+        return ep is not None and (ep.turn_audio or bool(ep.turn_texts))
+
     def request_end(self, chat_id: str) -> bool:
         """``end_conversation`` tool: hang up once the current reply has been spoken."""
         ep = self.server.get(chat_id)

@@ -31,6 +31,13 @@ def end_conversation(args: dict | None = None, **_: Any) -> str:
         return json.dumps({"success": False, "error": "Only available in a smart speaker conversation."})
     for adapter in list(ADAPTERS):
         if adapter.request_end(chat_id):
+            if not _said_anything(adapter, chat_id):
+                # Hung up without a word (small models do): the final message is the reply, spoken
+                # before the speaker closes.
+                return json.dumps({"success": True,
+                                   "note": "The speaker will hang up after your reply, but you haven't said "
+                                           "anything to the user yet this turn. Reply now with your answer, "
+                                           "or a short goodbye if they were only finishing. Plain spoken words."})
             # Hermes asks the model for one more message after every tool call. The reply written
             # before this call has already been spoken, so that message must be the silence marker,
             # or the user hears (and the chat log shows) the answer twice.
@@ -39,6 +46,20 @@ def end_conversation(args: dict | None = None, **_: Any) -> str:
                                        "speaker is closing. End your turn now by replying with exactly "
                                        "NO_REPLY. Do not repeat, rephrase or add anything."})
     return json.dumps({"success": False, "error": "That speaker is no longer connected."})
+
+
+def _said_anything(adapter: Any, chat_id: str, wait_s: float = 1.0) -> bool:
+    """Whether the reply has started. Text written just before the call may still be turning into
+    speech, so give it a moment."""
+    import time
+
+    deadline = time.monotonic() + wait_s
+    while True:
+        if adapter.said_anything(chat_id):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
 
 
 def hangup_written_as_text(response_text: str = "", platform: str = "", **_: Any) -> Optional[str]:

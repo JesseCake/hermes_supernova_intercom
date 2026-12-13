@@ -89,3 +89,15 @@ def test_made_up_system_notes_are_not_spoken():
     assert spoken_text("[System: Empty message content sanitised to satisfy protocol]") == ""  # seen 2026-12-13
     assert spoken_text("[system: tool call follows] Checking now.") == "Checking now."
     assert spoken_text("The system is fine [mostly].") == "The system is fine [mostly]."
+
+
+@pytest.mark.parametrize("text", [
+    "⚠️ The model returned only a silence marker for a message that needed a reply. Try again or rephrase.",
+    "The model returned only a silence marker for a message that needed a reply. Try again or rephrase.",
+])
+def test_hermes_silence_notice_is_never_spoken(text):
+    assert spoken.spoken_text(text) == ""
+
+
+def test_ordinary_reply_mentioning_silence_is_spoken():
+    assert spoken.spoken_text("The model of the heater is silent.") == "The model of the heater is silent."

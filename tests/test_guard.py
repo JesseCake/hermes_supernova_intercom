@@ -1,6 +1,7 @@
 """Closings: the user's message only ends the conversation, so the plugin hangs up after the reply."""
 
 import importlib
+import json
 import sys
 import types
 from pathlib import Path
@@ -33,8 +34,11 @@ def test_not_closings(text):
 
 
 class _Adapter:
-    def __init__(self, closed):
-        self.closed, self.ended = closed, False
+    def __init__(self, closed, said=True):
+        self.closed, self.ended, self.said = closed, False, said
+
+    def said_anything(self, chat_id):
+        return self.said
 
     def user_closed(self, chat_id):
         return self.closed
@@ -46,11 +50,12 @@ class _Adapter:
 
 @pytest.fixture
 def adapter(monkeypatch):
-    def make(closed):
-        a = _Adapter(closed)
+    def make(closed, said=True):
+        a = _Adapter(closed, said)
         monkeypatch.setattr(tools, "ADAPTERS", [a])
         ctx = types.ModuleType("gateway.session_context")
-        ctx.get_session_env = lambda name, default="": "kitchen" if name == "HERMES_SESSION_CHAT_ID" else default
+        env = {"HERMES_SESSION_CHAT_ID": "kitchen", "HERMES_SESSION_PLATFORM": "supernova_satellite"}
+        ctx.get_session_env = lambda name, default="": env.get(name, default)
         monkeypatch.setitem(sys.modules, "gateway", types.ModuleType("gateway"))
         monkeypatch.setitem(sys.modules, "gateway.session_context", ctx)
         return a
@@ -91,3 +96,29 @@ def test_other_platforms_untouched(adapter):
     a = adapter(closed=True)
     assert tools.hangup_written_as_text("Bye!", "telegram") is None
     assert not a.ended
+
+
+def test_hanging_up_after_speaking_asks_for_silence(adapter):
+    a = adapter(closed=True, said=True)
+    out = json.loads(tools.end_conversation({}))
+    assert a.ended and "NO_REPLY" in out["note"]
+
+
+def test_hanging_up_without_a_word_asks_for_the_reply(adapter, monkeypatch):
+    a = adapter(closed=True, said=False)
+    monkeypatch.setattr(tools, "_said_anything", lambda adapter, chat_id: False)
+    out = json.loads(tools.end_conversation({}))
+    assert a.ended and "NO_REPLY" not in out["note"] and "haven't said anything" in out["note"]
+
+
+def test_said_anything_waits_briefly_for_speech():
+    class Late:
+        calls = 0
+        def said_anything(self, chat_id):
+            Late.calls += 1
+            return Late.calls > 3
+    assert tools._said_anything(Late(), "kitchen", wait_s=1.0)
+    class Never:
+        def said_anything(self, chat_id):
+            return False
+    assert not tools._said_anything(Never(), "kitchen", wait_s=0.2)

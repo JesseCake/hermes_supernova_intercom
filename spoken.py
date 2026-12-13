@@ -26,6 +26,23 @@ _REASONING_LINES = re.compile(r"💭[^\n]*(?:\n[ \t]*(?:>|-#)[^\n]*)*")
 # or trailing a reply on their own line.
 _SILENCE = re.compile(r"(?:^|\n)\W*(?:\[SILENT\]|SILENT|NO[_ ]REPLY)\W*\Z", re.IGNORECASE)
 
+# Hermes' stand-in when it refuses a silent reply on a direct message ("⚠️ The model returned only a
+# silence marker ..."). On a speaker the silence was the hang-up working: never read the notice out.
+_SILENCE_NOTICE_EN = "The model returned only a silence marker"
+
+
+def _silence_notice() -> str:
+    try:
+        from gateway.run_turn import _unexpected_silence_reply
+        return _unexpected_silence_reply().lstrip("⚠️ \ufe0f").strip()
+    except Exception:
+        return _SILENCE_NOTICE_EN
+
+
+def is_silence_notice(text: str) -> bool:
+    said = (text or "").lstrip("⚠️ \ufe0f").strip()
+    return bool(said) and (said.startswith(_SILENCE_NOTICE_EN) or said == _silence_notice())
+
 # The hang-up written as text instead of a real tool call (small/heavily quantised models sometimes
 # emit the call in a form llama-server's parser doesn't recognise): ``<end_conversation>``,
 # ``<end_conversation/>``, ``<tool_call>{"name": "end_conversation"...}</tool_call>``,
@@ -85,7 +102,7 @@ def strip_text_hangup(text: str) -> str:
 
 def spoken_text(text: str) -> str:
     """*text* with every reasoning block removed; "" when nothing speakable is left."""
-    if not text:
+    if not text or is_silence_notice(text):
         return ""
     text = _PAIRED.sub(" ", text)
     text = _ORPHAN_CLOSE.sub(" ", text)  # everything before a close tag with no open was reasoning
