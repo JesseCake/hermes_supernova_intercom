@@ -28,14 +28,16 @@ _SILENCE = re.compile(r"(?:^|\n)\W*(?:\[SILENT\]|SILENT|NO[_ ]REPLY)\W*\Z", re.I
 # The hang-up written as text instead of a real tool call (small/heavily quantised models sometimes
 # emit the call in a form llama-server's parser doesn't recognise): ``<end_conversation>``,
 # ``<end_conversation/>``, ``<tool_call>{"name": "end_conversation"...}</tool_call>``,
-# ``<function=end_conversation></function>``, ``end_conversation()``, ``[end_conversation]``.
+# ``<function=end_conversation></function>``, ``end_conversation()``, ``[end_conversation]``,
+# ``(end_conversation)``, and the bare name alone on a line.
 _HANGUP_TEXT = re.compile(
     r"<tool_call>(?:(?!</tool_call>).)*?end_conversation.*?(?:</tool_call>|\Z)"
     r"|<function=end_conversation>(?:\s*</function>)?"
     r"|</?\s*end_conversation\s*/?>"
-    r"|\[\s*end_conversation\s*\]"
-    r"|`?\bend_conversation\s*\(\s*(?:\{\s*\})?\s*\)`?",
-    re.DOTALL | re.IGNORECASE)
+    r"|[\[(*]\s*end_conversation\s*[\])*]"
+    r"|`?\bend_conversation\s*\(\s*(?:\{\s*\})?\s*\)`?"
+    r"|^[ \t]*`?end_conversation`?[ \t.]*$",
+    re.DOTALL | re.IGNORECASE | re.MULTILINE)
 
 
 # The voice-ID tag the plugin puts in front of a recognised person's message, if the model echoes it.
