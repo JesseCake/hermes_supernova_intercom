@@ -473,6 +473,14 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
         ep = self.server.get(chat_id)
         return {"name": ep.name if ep else chat_id, "type": "dm", "chat_id": chat_id}
 
+    def prepare_tts_text(self, text: str) -> str:
+        """The gateway speaks each reply itself (auto-TTS) and hands the speaker only the audio, so the
+        text filter that ``send`` applies has to run here too: Hermes' "returned only a silence marker"
+        notice after a hang-up, reasoning and text-form hang-ups are never read out. "" means nothing
+        to say, which the gateway skips quietly."""
+        cleaned = spoken_text(text or "")
+        return super().prepare_tts_text(cleaned) if cleaned else ""
+
     async def play_tts(self, chat_id: str, audio_path: str, **kwargs) -> SendResult:
         ep = self.server.get(chat_id)
         if ep is None:
