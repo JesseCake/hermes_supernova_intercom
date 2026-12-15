@@ -76,6 +76,11 @@ _TIME_TAG = re.compile(r"\[\s*[A-Z][a-z]+day \d{1,2} [A-Z][a-z]+ \d{4}, \d{1,2}:
                        re.IGNORECASE)
 
 
+# Put after the time tag when the person talked over the reply to say this.
+INTERRUPT_TAG = "[Interrupted your reply to say:] "
+_INTERRUPT_TAG = re.compile(r"\[\s*Interrupted your reply[^\]\n]{0,30}\]\s*", re.IGNORECASE)
+
+
 def time_tag(now: datetime.datetime) -> str:
     """The tag stamped on each spoken message: when it was said, in 12-hour time with its zone.
 
@@ -112,6 +117,7 @@ def spoken_text(text: str) -> str:
     text = _HANGUP_TEXT.sub(" ", text)
     text = _SPEAKER_TAG.sub("", text)
     text = _TIME_TAG.sub("", text)
+    text = _INTERRUPT_TAG.sub("", text)
     text = _SYSTEM_NOTE.sub("", text)
     text = _SILENCE.sub("", text.strip())
     return re.sub(r"[ \t]{2,}", " ", text).strip()

@@ -405,9 +405,13 @@ the plugin listens to that audio with the same Silero VAD, but stricter: every 1
 clatter or leftover echo doesn't count. When someone does talk over it:
 
 1. the plugin sends `HUSH`, and the speaker stops playing and drops anything it already has;
-2. the turn is cancelled in Hermes, and the model is told next turn that it was cut off;
+2. the turn is cancelled in Hermes;
 3. what the person is saying, from a second before they started, becomes the next utterance, so
    they don't have to repeat themselves. The speaker's `RDY0`/`MIC1` in between doesn't cut it off.
+4. that message reaches the agent tagged `[Interrupted your reply to say:]` (a button `INT0` gets
+   the same tag), and the voice prompt tells it what that means: they didn't hear the rest, so
+   answer what they said now rather than carrying on. Talking over a goodbye cancels the hang-up:
+   the plugin waits for the goodbye to finish playing before it closes.
 
 `voice_barge_in` is `true` for every speaker that reports echo cancellation, `false` for none, or a
 list of speaker ids (`"kitchen,lounge"`) to allow only those. Speakers that don't report it never

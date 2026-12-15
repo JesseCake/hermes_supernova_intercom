@@ -165,7 +165,7 @@ def test_talking_over_the_reply_interrupts_it_and_starts_the_next_turn():
         await spk.send(P.AUD0, pcm(SPEECH, 2) + pcm(QUIET, 5))
         await spk.until(P.THNK)
         await spk.until(P.TTS0)
-        assert len(hooks.utterances) == 2
+        assert len(hooks.utterances) == 2 and ep.cut_in  # the adapter tags the message
         # the 3 quiet frames before it (all the lead-in there was), the 3 that triggered it, 3 + 2
         # more, and the 0.4 s of silence that ended it: nothing the person said was lost
         assert hooks.utterances[1][0] == f"heard {15 * FRAME}"
@@ -207,7 +207,7 @@ def test_no_voice_barge_in(features, setting):
         assert hooks.interrupts == 0
         await spk.send(P.INT0)  # the button still works
         await asyncio.sleep(0.1)
-        assert hooks.interrupts == 1
+        assert hooks.interrupts == 1 and srv.get("kitchen").cut_in
         await _teardown(srv, spk)
     asyncio.run(run())
 

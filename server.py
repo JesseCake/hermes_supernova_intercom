@@ -113,6 +113,7 @@ class Endpoint:
     features: dict = field(default_factory=dict)  # from HELO, e.g. {"echo_cancelling": True}
     barge: Optional[BargeDetector] = None  # set when talking over a reply can interrupt it
     barged: bool = False  # the words that cut in are being recorded as the next utterance
+    cut_in: bool = False  # the next message interrupted a reply (tagged for the agent)
     session_seq: int = 0
     thread_id: str = ""  # identifies the current wake-to-CLOS conversation; unique across restarts
     session_active: bool = False
@@ -268,7 +269,7 @@ class SatelliteServer:
         ep.session_active, ep.listening, ep.end_requested = True, False, False
         ep.turn_token, ep.turn_audio, ep.turn_texts = None, False, []
         ep.endpointer.reset()
-        ep.barged = ep.playing = False
+        ep.barged = ep.playing = ep.cut_in = False
         ep.person, ep.enrolment = None, None
         ep.speaker_track = self.voice.new_track() if self.voice is not None else None
         text, ep.announcement = self.settings.greeting, ""
@@ -528,6 +529,7 @@ class SatelliteServer:
         """Someone talked over the reply: silence the speaker, cancel the turn, and record what
         they're saying as the next utterance, from just before they started."""
         logger.info("satellite %s: barge-in by voice", ep.endpoint_id)
+        ep.cut_in = True
         ep.playing = ep.end_requested = False  # and no hang-up after it
         self.drop_queued_speech(ep)
         ep._out.appendleft(_Out(P.HUSH))  # ahead of anything still queued
@@ -712,6 +714,7 @@ class SatelliteServer:
                     self._end_listening(ep, utterance)
         elif tag == P.INT0:
             logger.info("satellite %s: barge-in", ep.endpoint_id)
+            ep.cut_in = ep.cut_in or ep.playing or ep.turn_token is not None
             await self._interrupt(ep)
         elif tag == P.BYE0:
             logger.info("satellite %s: hang-up", ep.endpoint_id)

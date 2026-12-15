@@ -101,3 +101,8 @@ def test_hermes_silence_notice_is_never_spoken(text):
 
 def test_ordinary_reply_mentioning_silence_is_spoken():
     assert spoken.spoken_text("The model of the heater is silent.") == "The model of the heater is silent."
+
+
+def test_interrupt_tag_never_spoken():
+    assert spoken_text("[Interrupted your reply to say:] Sure, stopping.") == "Sure, stopping."
+    assert spoken.INTERRUPT_TAG == "[Interrupted your reply to say:] "

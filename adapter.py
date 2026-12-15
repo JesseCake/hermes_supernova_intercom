@@ -30,7 +30,7 @@ from gateway.platforms.event import MessageEvent, MessageType
 from . import tools as satellite_tools
 from .audio import StreamResampler, decode_file_to_pcm, float_to_pcm
 from .protocol import SAMPLE_RATE
-from .spoken import spoken_text, time_tag
+from .spoken import INTERRUPT_TAG, spoken_text, time_tag
 from .server import Endpoint, SatelliteServer, ServerSettings, parse_networks
 
 logger = logging.getLogger(__name__)
@@ -53,7 +53,10 @@ PLATFORM_HINT = (
     "their voice. Without it you don't know who is speaking, so don't guess a name.\n\n"
     "Each message carries the time it was said, like [Sunday 13 December 2026, 12:38 pm AEDT]. The "
     "newest one is now: answer the time or date from it, don't look it up.\n\n"
-    "Never read either tag aloud.")
+    "A message with [Interrupted your reply to say:] means the person talked over you while you "
+    "were speaking, and you were stopped: they didn't hear the rest of that reply. Answer what "
+    "they said now. Don't carry on with the old reply, and repeat it only if they ask.\n\n"
+    "Never read any of these tags aloud.")
 
 SPEAKER_TAG = "[Identified by voice: {name}] "
 
@@ -335,6 +338,10 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
         from .guard import is_closing
         ep.closing_turn = is_closing(text)
         # The time it was said, then who said it (the voice tag stays first: memory reads it there).
+        # Whether they cut into the reply goes last, right before their words.
+        if ep.cut_in:
+            ep.cut_in = False
+            text = INTERRUPT_TAG + text
         text = time_tag(_now()) + text
         person = getattr(ep, "person", None)
         if person is not None:
