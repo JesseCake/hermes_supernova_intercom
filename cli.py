@@ -59,6 +59,22 @@ def register_cli(parser: argparse.ArgumentParser) -> None:
     w.add_argument("action", nargs="?", choices=("list", "add", "remove"), default="list")
     w.add_argument("words", nargs="*", help="Words or phrases (quote phrases with spaces)")
     subs.add_parser("disable", help="Stop this profile listening for satellites")
+    sp = subs.add_parser("speakers", help="Turn the speakers (the satellite port) on or off; phone lines are separate")
+    sp.add_argument("state", choices=("on", "off"))
+    ph = subs.add_parser("phone", help="Phone lines through Asterisk: setup, test, off")
+    phs = ph.add_subparsers(dest="phone_command", required=False)
+    ps = phs.add_parser("setup", help="Connect this profile to Asterisk and add phone lines",
+                        description="Asks for each choice with a default (Enter accepts it). Options given "
+                                    "on the command line are not asked; -y asks nothing.")
+    ps.add_argument("--ari-url", default=None, help="Asterisk's ARI (default http://127.0.0.1:8088)")
+    ps.add_argument("--ari-user", default=None, help="The ARI user from ari.conf (default supernova)")
+    ps.add_argument("--line", action="append", default=None, metavar="ID=NUMBER[:NAME]",
+                    help="A phone line: its id (the chat id), extension number and name, e.g. "
+                         "hall=100:Hall phone. Repeat for more lines.")
+    ps.add_argument("-y", "--yes", action="store_true", help="Ask nothing; use flags and defaults "
+                                                             "(the password from SUPERNOVA_PHONE_ARI_PASSWORD)")
+    phs.add_parser("test", help="Check the connection to Asterisk and the lines")
+    phs.add_parser("off", help="Stop answering phone calls")
     e = subs.add_parser("enroll", aliases=["enrol"], help="Teach voice ID someone's voice through a speaker",
                         description="Then wake a speaker (any, or --speaker) and talk naturally for about "
                                     "20 seconds when it asks. The gateway must be running.")
@@ -90,7 +106,16 @@ def dispatch(args: argparse.Namespace) -> int:
         return forget(args)
     if cmd == "words":
         return words(args)
-    print("usage: hermes satellite {setup,disable,enroll,voices,forget,words}  (see --help)")
+    if cmd == "speakers":
+        _set(f"{PLATFORM_KEY}.extra.speakers", args.state == "on")
+        if args.state == "on":
+            _set(f"{PLATFORM_KEY}.enabled", True)
+        print(f"Speakers {args.state}. Restart the gateway to apply.")
+        return 0
+    if cmd == "phone":
+        from . import phone_cli
+        return phone_cli.dispatch(args)
+    print("usage: hermes satellite {setup,disable,speakers,phone,enroll,voices,forget,words}  (see --help)")
     return 1
 
 

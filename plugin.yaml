@@ -1,12 +1,13 @@
 name: supernova-satellite
 label: Supernova satellites
 kind: platform
-version: 0.2.0
+version: 0.3.0
 description: >
   Voice satellites (smart speakers) for Hermes. Runs the Supernova satellite TCP server
   (port 10400) so the existing supernova_satellite_linux and M5 Atom Echo clients talk to
   Hermes unchanged: wake word or button, local VAD and speech-to-text, spoken replies, barge-in,
-  hang-up, and announcements from cron or send_message. Speech-to-text is NVIDIA Parakeet
+  hang-up, and announcements from cron or send_message. Phone lines through Asterisk (ARI) work the
+  same way: call the agent, or have it ring you with an announcement. Speech-to-text is NVIDIA Parakeet
   (fast on a CPU) or Hermes' Whisper, with a list of names to listen for. Voice ID recognises who is speaking
   (enrol with `<profile> satellite enroll NAME`) and tells the agent and its memory.
 author: Jesse
@@ -14,6 +15,10 @@ provides_tools:
   - end_conversation
 requires_env: []
 optional_env:
+  - name: SUPERNOVA_PHONE_ARI_PASSWORD
+    description: "Password of the Asterisk ARI user (ari.conf), for phone lines"
+    prompt: "Asterisk ARI password"
+    password: true
   - name: SUPERNOVA_SATELLITE_ENABLED
     description: "Start the satellite server with the gateway (true/false)"
     prompt: "Enable Supernova satellites?"

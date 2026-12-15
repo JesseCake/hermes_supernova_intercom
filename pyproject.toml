@@ -1,7 +1,7 @@
 [project]
 name = "hermes-supernova-satellite"
-version = "0.2.0"
-description = "Hermes platform plugin for Supernova voice satellites"
+version = "0.3.0"
+description = "Hermes platform plugin for Supernova voice satellites and phone lines (Asterisk)"
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26",
@@ -9,4 +9,6 @@ dependencies = [
     # voice ID: speaker embeddings. Loose on purpose: Hermes pins sherpa-onnx itself (its [wake]
     # extra, currently ==1.13.8) and a stricter range here makes the environment unbuildable.
     "sherpa-onnx>=1.12",
+    # phone lines: Asterisk's ARI (HTTP and WebSocket). Hermes ships it already.
+    "aiohttp>=3.9",
 ]

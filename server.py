@@ -1,5 +1,8 @@
 """Satellite TCP server: endpoint registry, turn-taking and frame I/O.
 
+Endpoints are speakers (TCP, below) and phone lines (``phone.py``), which feed the same frames
+through ``attach``/``receive``: everything here treats them alike.
+
 This module knows nothing about Hermes. It owns the protocol state machine that Supernova's
 ``SpeakerRemoteInterface`` implemented, and calls out to a ``SatelliteHooks`` object for the
 parts that belong to the agent: speech synthesis, transcription, dispatching a turn and
@@ -103,13 +106,35 @@ class _Out:
     audio: bool = False
 
 
+class Link(Protocol):
+    """Where an endpoint's outbound frames go: a speaker's TCP connection, or a phone call."""
+    async def send(self, tag: bytes, payload: bytes) -> None: ...
+    def close(self) -> None: ...
+
+
+class TcpLink:
+    """A satellite's TCP connection."""
+
+    def __init__(self, writer: asyncio.StreamWriter):
+        self.writer = writer
+
+    async def send(self, tag: bytes, payload: bytes) -> None:
+        self.writer.write(P.pack_frame(tag, payload))
+        await self.writer.drain()
+
+    def close(self) -> None:
+        self.writer.close()
+
+
 @dataclass
 class Endpoint:
     endpoint_id: str
     name: str
     addr: Any
-    writer: asyncio.StreamWriter
+    link: Link
     endpointer: Endpointer
+    kind: str = "speaker"  # or "phone": a line through Asterisk (phone.py)
+    greeting: Optional[str] = None  # instead of ServerSettings.greeting
     features: dict = field(default_factory=dict)  # from HELO, e.g. {"echo_cancelling": True}
     barge: Optional[BargeDetector] = None  # set when talking over a reply can interrupt it
     barged: bool = False  # the words that cut in are being recorded as the next utterance
@@ -170,7 +195,7 @@ class SatelliteServer:
             self._server.close()
         for ep in list(self._endpoints.values()):
             with contextlib.suppress(Exception):
-                ep.writer.close()
+                ep.link.close()
         for task in list(self._conn_tasks):
             task.cancel()
         if self._server is not None:
@@ -236,8 +261,7 @@ class SatelliteServer:
                 await ep._out_ready.wait()
                 while ep._out:
                     item = ep._out.popleft()
-                    ep.writer.write(P.pack_frame(item.tag, item.payload))
-                    await ep.writer.drain()
+                    await ep.link.send(item.tag, item.payload)
                     if item.audio:  # the speaker plays it as it arrives, after what it already has
                         ep.play_until = (max(time.monotonic(), ep.play_until)
                                          + len(item.payload) / (P.SAMPLE_RATE * P.SAMPLE_WIDTH))
@@ -284,8 +308,10 @@ class SatelliteServer:
         ep.barged = ep.playing = ep.cut_in = ep.had_turn = False
         ep.person, ep.enrolment = None, None
         ep.speaker_track = self.voice.new_track() if self.voice is not None else None
-        text, ep.announcement = self.settings.greeting, ""
-        if not wake_payload and self.voice is not None:
+        text = self.settings.greeting if ep.greeting is None else ep.greeting
+        ep.announcement = ""
+        if not wake_payload and self.voice is not None and ep.kind != "phone":
+            # (Not phone calls: narrowband phone audio makes poor voiceprints for the speakers.)
             request = None
             try:
                 request = await asyncio.to_thread(self.voice.claim_enrolment, ep.endpoint_id, ep.name)
@@ -609,14 +635,47 @@ class SatelliteServer:
             ip = ip.ipv4_mapped
         return any(ip in net for net in nets)
 
-    def _make_endpointer(self) -> Endpointer:
+    def _make_endpointer(self, silence_s: Optional[float] = None) -> Endpointer:
         if self._vad_factory is not None:
             vad = self._vad_factory()
         else:
             from .vad import make_vad
             vad = make_vad(self.settings.vad_engine, self.settings.vad_model_path or None)
-        return Endpointer(vad, self.settings.vad_threshold, self.settings.silence_s,
+        return Endpointer(vad, self.settings.vad_threshold,
+                          self.settings.silence_s if silence_s is None else silence_s,
                           self.settings.max_utterance_s)
+
+    async def attach(self, hello: P.Hello, link: Link, addr: Any, *, kind: str = "speaker",
+                     greeting: Optional[str] = None, silence_s: Optional[float] = None) -> Endpoint:
+        """Register an endpoint (replacing one with the same id): a speaker that sent HELO, or a
+        phone line. Its outbound frames go to ``link``; feed its inbound ones to ``receive``."""
+        endpointer = await asyncio.to_thread(self._make_endpointer, silence_s)
+        ep = Endpoint(hello.endpoint_id, hello.name, addr, link, endpointer, kind=kind, greeting=greeting,
+                      features=hello.features)
+        if self._voice_barge_allowed(ep):
+            ep.barge = BargeDetector(endpointer.vad, self.settings.barge_threshold, self.settings.barge_min_s)
+        ep._writer_task = self._spawn(ep, self._writer_loop(ep))
+        old = self._endpoints.get(ep.endpoint_id)
+        self._endpoints[ep.endpoint_id] = ep
+        if old is not None:
+            logger.info("satellite %s reconnected; dropping the old connection", ep.endpoint_id)
+            with contextlib.suppress(Exception):
+                old.link.close()
+        logger.info("%s %s (%s) registered from %s%s", "phone line" if kind == "phone" else "satellite",
+                    ep.endpoint_id, ep.name, addr,
+                    "; talking over a reply interrupts it" if ep.barge is not None else "")
+        with contextlib.suppress(Exception):
+            await self.hooks.on_registry_change(ep, True)
+        self._deliver_next_announcement(ep)
+        return ep
+
+    async def receive(self, ep: Endpoint, tag: bytes, payload: bytes = b"") -> None:
+        """An inbound frame from the endpoint."""
+        await self._on_frame(ep, tag, payload)
+
+    async def detach(self, ep: Endpoint) -> None:
+        """The endpoint went away (disconnected, or its phone line's Asterisk connection dropped)."""
+        await self._teardown(ep)
 
     async def _handle_conn(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         task = asyncio.current_task()
@@ -635,22 +694,7 @@ class SatelliteServer:
             if self.settings.shared_token and hello.token != self.settings.shared_token:
                 logger.warning("satellite %s (%s): bad or missing token", addr, hello.endpoint_id)
                 return
-            endpointer = await asyncio.to_thread(self._make_endpointer)
-            ep = Endpoint(hello.endpoint_id, hello.name, addr, writer, endpointer, features=hello.features)
-            if self._voice_barge_allowed(ep):
-                ep.barge = BargeDetector(endpointer.vad, self.settings.barge_threshold, self.settings.barge_min_s)
-            ep._writer_task = self._spawn(ep, self._writer_loop(ep))
-            old = self._endpoints.get(ep.endpoint_id)
-            self._endpoints[ep.endpoint_id] = ep
-            if old is not None:
-                logger.info("satellite %s reconnected; dropping the old connection", ep.endpoint_id)
-                with contextlib.suppress(Exception):
-                    old.writer.close()
-            logger.info("satellite %s (%s) registered from %s%s", ep.endpoint_id, ep.name, addr,
-                        "; talking over a reply interrupts it" if ep.barge is not None else "")
-            with contextlib.suppress(Exception):
-                await self.hooks.on_registry_change(ep, True)
-            self._deliver_next_announcement(ep)
+            ep = await self.attach(hello, TcpLink(writer), addr)
             while True:
                 tag, payload = await P.read_frame(reader)
                 await self._on_frame(ep, tag, payload)
@@ -677,7 +721,8 @@ class SatelliteServer:
             t.cancel()
         if self._endpoints.get(ep.endpoint_id) is ep:
             del self._endpoints[ep.endpoint_id]
-            logger.info("satellite %s disconnected", ep.endpoint_id)
+            logger.info("%s %s disconnected", "phone line" if ep.kind == "phone" else "satellite",
+                        ep.endpoint_id)
             with contextlib.suppress(Exception):
                 await self.hooks.on_registry_change(ep, False)
 

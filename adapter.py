@@ -39,10 +39,10 @@ PLATFORM_NAME = satellite_tools.PLATFORM
 DEFAULT_NETWORKS = "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7,fe80::/10"
 
 PLATFORM_HINT = (
-    "YOU ARE IN VOICE MODE on a smart speaker. Everything you write is read aloud. Reply in one or "
+    "YOU ARE IN VOICE MODE on a smart speaker or a phone call. Everything you write is read aloud. Reply in one or "
     "two short spoken sentences: no markdown, lists, emoji, code or URLs; say numbers and times the "
     "way a person would.\n\n"
-    "The speaker stays open until you call the end_conversation tool. When the user is done "
+    "The speaker (or call) stays open until you call the end_conversation tool. When the user is done "
     "(thanks, that's all, goodbye) or their request is finished, write a short reply and call "
     "end_conversation in the same turn. For example:\n"
     "- User: \"Thanks, that's all.\" You: \"You're welcome!\" and call end_conversation.\n"
@@ -110,6 +110,25 @@ def _voice_barge_in(value):
     return bool(value)
 
 
+def _enabled(value, default: bool = True) -> bool:
+    """``speakers: false``, ``speakers: {enabled: false}``, "off"..."""
+    if isinstance(value, dict):
+        value = value.get("enabled", default)
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() not in {"0", "false", "no", "off"}
+
+
+def phone_settings(config):
+    from gateway.platforms._shared import get_scoped_secret
+
+    from .phone import settings_from_extra
+    return settings_from_extra(getattr(config, "extra", None) or {},
+                               lambda name: str(get_scoped_secret(name, "") or ""))
+
+
 def settings_from_config(config) -> tuple[ServerSettings, float]:
     extra = getattr(config, "extra", None) or {}
     networks = extra_or_secret(extra, "allowed_networks", "SUPERNOVA_SATELLITE_ALLOWED_NETWORKS",
@@ -161,6 +180,11 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
         super().__init__(config=config, platform=Platform(PLATFORM_NAME))
         self.settings, self.turn_timeout_s = settings_from_config(config)
         self.server = SatelliteServer(self, self.settings)
+        extra = getattr(config, "extra", None) or {}
+        self.speakers_enabled = _enabled(extra_or_secret(extra, "speakers", "SUPERNOVA_SATELLITE_SPEAKERS", True))
+        self.phone_settings = phone_settings(config)
+        self.phone = None  # phone.PhoneGateway when phone lines are on
+        self._locked = False
         from .cues import build_cues
         from .stt import settings_from_extra
         self._cues = build_cues(getattr(config, "extra", None) or {})
@@ -179,21 +203,34 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
     # ── lifecycle ────────────────────────────────────────────────────────────
 
     async def connect(self, *, is_reconnect: bool = False) -> bool:
-        if not self._acquire_platform_lock(PLATFORM_NAME, f"{self.settings.host}:{self.settings.port}",
-                                           f"satellite port {self.settings.port}"):
-            return False
-        try:
-            await self.server.start()
-        except OSError as exc:
-            logger.error("Supernova satellites: cannot listen on %s:%s: %s",
-                         self.settings.host, self.settings.port, exc)
-            with contextlib.suppress(Exception):
-                self._release_platform_lock()
-            self._set_fatal_error("bind_failed", str(exc), retryable=True)
-            return False
+        if self.speakers_enabled:
+            if not self._acquire_platform_lock(PLATFORM_NAME, f"{self.settings.host}:{self.settings.port}",
+                                               f"satellite port {self.settings.port}"):
+                return False
+            self._locked = True
+            try:
+                await self.server.start()
+            except OSError as exc:
+                logger.error("Supernova satellites: cannot listen on %s:%s: %s",
+                             self.settings.host, self.settings.port, exc)
+                with contextlib.suppress(Exception):
+                    self._release_platform_lock()
+                self._locked = False
+                self._set_fatal_error("bind_failed", str(exc), retryable=True)
+                return False
+        else:
+            logger.info("Supernova satellites: speakers are off (no satellite port is open)")
         self._loop = asyncio.get_running_loop()
         self.server.voice = self._make_voice()
         self._start_parakeet()
+        if self.phone_settings.enabled:
+            from .phone import PhoneGateway
+            if not self.phone_settings.lines:
+                logger.warning("Supernova phone: on, but no lines are configured (phone.lines)")
+            self.phone = PhoneGateway(self.server, self.phone_settings)
+            await self.phone.start()
+        elif not self.speakers_enabled:
+            logger.warning("Supernova satellites: both speakers and phone lines are off")
         self._mark_connected()
         self._wire_plugin_handlers(None)
         self._warm_greeting()
@@ -266,9 +303,14 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
         for task in self._watchdogs.values():
             task.cancel()
         self._watchdogs.clear()
+        if self.phone is not None:
+            await self.phone.stop()
+            self.phone = None
         await self.server.stop()
-        with contextlib.suppress(Exception):
-            self._release_platform_lock()
+        if self._locked:
+            self._locked = False
+            with contextlib.suppress(Exception):
+                self._release_platform_lock()
 
     def _fixed_phrases(self) -> set[str]:
         s = self.settings
@@ -346,10 +388,15 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
         person = getattr(ep, "person", None)
         if person is not None:
             text = SPEAKER_TAG.format(name=person.name) + text
-        channel_prompt = None
+        prompts = []
+        if ep.kind == "phone":
+            prompts.append(f"This conversation is a phone call on the {ep.name} line. end_conversation "
+                           f"hangs up the call.")
         if ep.announcement:
-            channel_prompt = (f"This conversation started with you announcing on the speaker: "
-                              f"\"{ep.announcement}\". The user is now replying to it.")
+            where = "phoning them with" if ep.kind == "phone" else "announcing on the speaker"
+            prompts.append(f"This conversation started with you {where}: \"{ep.announcement}\". The user "
+                           f"is now replying to it.")
+        channel_prompt = " ".join(prompts) or None
         event = MessageEvent(text=text, message_type=MessageType.VOICE, source=source,
                              message_id=turn_token, timestamp=datetime.datetime.now(),
                              channel_prompt=channel_prompt)
@@ -477,7 +524,7 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
                    metadata: Optional[dict[str, Any]] = None) -> SendResult:
         ep = self.server.get(chat_id)
         if ep is None:
-            return SendResult(success=False, error=f"Speaker {chat_id!r} is not connected")
+            return SendResult(success=False, error=f"Speaker or phone line {chat_id!r} is not connected")
         thread_id = (metadata or {}).get("thread_id")
         if thread_id:
             # Text belonging to a conversation: the reply itself (spoken by auto-TTS; kept as a

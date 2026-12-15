@@ -1,8 +1,8 @@
 # Supernova satellite speakers for Hermes
 
-Smart speakers for [Hermes Agent](https://github.com/NousResearch/hermes-agent): wake a speaker,
-talk, and Hermes answers out loud. It knows who is speaking, can announce things unprompted, and
-hangs up when the conversation is done.
+Smart speakers and phone lines for [Hermes Agent](https://github.com/NousResearch/hermes-agent):
+wake a speaker or pick up the phone, talk, and Hermes answers out loud. It knows who is speaking, can
+announce things unprompted (or ring you), and hangs up when the conversation is done.
 
 ## Where this comes from
 
@@ -31,6 +31,17 @@ Any of these speaker endpoints can connect to the plugin:
 
 Point each one's voice server setting at the machine running Hermes, port **10400**. Each speaker
 sends a unique id when it connects (`kitchen`, `lounge`, ...); that id is how Hermes knows it.
+
+## Phone lines
+
+Phones on an [Asterisk](https://www.asterisk.org/) server (an analogue phone on an ATA such as the
+Grandstream HT802, a desk phone, a softphone) are endpoints too. Dial the agent's extension and it
+answers; a cron job or `send_message` to the line rings the phone and speaks when you pick up. A
+phone line is a chat just like a speaker, with the same conversations, interrupting, hang-ups and
+voice ID, minus the beeps. See [Phone lines](#phone-lines-asterisk) below to set one up.
+
+Speakers and phone lines can each be switched off: phones only (no satellite port open), speakers
+only, or both.
 
 ## What you get
 
@@ -190,6 +201,7 @@ platforms:
       close_phrase: "finish conversation"
       allowed_networks: "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7,fe80::/10"
       token: ""                    # if set, speakers must send it in their HELO (or SUPERNOVA_SATELLITE_TOKEN)
+      speakers: true               # false: no satellite port (phone lines only)
       voice_barge_in: true         # talk over a reply to stop it; see "Barge-in" below
       barge_threshold: 0.8
       barge_min_s: 0.3
@@ -199,6 +211,83 @@ platforms:
 ```
 
 `SUPERNOVA_SATELLITE_HOME_CHANNEL=kitchen` in `.env` picks the default speaker for announcements.
+
+### Phone lines (Asterisk)
+
+The plugin connects to Asterisk's REST interface (ARI) on the same machine or the network. When the
+dialplan runs `Stasis(supernova)` for a call, the call is the plugin's: it answers, says "Hello.", and
+the conversation goes exactly as it does on a speaker.
+
+```bash
+voice satellite phone setup     # ARI address, user and password, and your lines; then tests them
+voice satellite phone test      # check the login and that each line's phone is registered
+voice satellite phone off       # stop answering
+voice satellite speakers off    # phone lines only: close the satellite port
+```
+
+What it writes (the ARI password goes to `.env` as `SUPERNOVA_PHONE_ARI_PASSWORD`):
+
+```yaml
+platforms:
+  supernova_satellite:
+    enabled: true
+    extra:
+      speakers: true                    # false for phone lines only
+      phone:
+        enabled: true
+        ari: {url: "http://127.0.0.1:8088", user: supernova}
+        lines:                          # id (the chat id): its extension and a name
+          hall: {number: "100", name: "Hall phone"}
+        # optional:
+        app: supernova                  # the name in Stasis(...)
+        greeting: "Hello."
+        silence_s: 1.0                  # people pause longer on the phone
+        echo_cancelling: true           # talking over a reply interrupts it
+        answer_unknown: false           # answer numbers that aren't a line (as the first line)
+        ring_timeout_s: 30              # an announcement nobody answers is dropped (and logged)
+        transfer_digit: "0"             # press 0 to leave the agent for the dialplan ("" = off)
+        transfer_to: "internal,transfer,1"
+        rtp_host: 127.0.0.1             # this machine's address as Asterisk sees it
+```
+
+Asterisk's side needs root, so `phone setup` prints it rather than writing it:
+
+```ini
+; /etc/asterisk/http.conf
+[general]
+enabled = yes
+bindaddr = 127.0.0.1
+bindport = 8088
+
+; /etc/asterisk/ari.conf
+[general]
+enabled = yes
+[supernova]
+type = user
+read_only = no
+password = something-long
+
+; /etc/asterisk/extensions.conf, in the context your phones dial from
+exten => 900,1,NoOp(Hermes)
+ same => n,Answer()
+ same => n,Stasis(supernova)
+ same => n,Hangup()
+```
+
+How a call behaves:
+
+- **Who's calling.** The caller ID picks the line (`hall` above). Calls from numbers that aren't a
+  line are turned away unless `answer_unknown` is on. A second call while one is going gets busy.
+- **Hanging up.** The agent's `end_conversation`, "finish conversation", 30 s of silence, or you
+  hanging up. The agent's goodbye plays to the end first, and you can talk over it to carry on.
+- **Interrupting.** Phones cancel their own line echo, so talking over the agent stops it, as on an
+  echo-cancelling speaker (`echo_cancelling: false` if your line echoes and it stops itself).
+- **Announcements.** `send_message` or a cron job to `supernova_satellite:hall` rings the phone. When
+  someone answers they hear the announcement and can reply. If nobody answers in `ring_timeout_s`
+  it's dropped, with a warning in the log.
+- **Voice ID** works on calls, but phone audio is narrowband, so it's less sure than on a speaker:
+  enrol through a speaker. Calls never pick up a pending `satellite enroll`.
+- **The agent knows it's a phone call.** Each turn tells it which line it's on.
 
 ### Announcements
 
@@ -418,6 +507,29 @@ clatter or leftover echo doesn't count. When someone does talk over it:
 list of speaker ids (`"kitchen,lounge"`) to allow only those. Speakers that don't report it never
 get `HUSH` and work as before.
 
+### Phone calls
+
+A phone line talks to the satellite server through the same frames a speaker sends over TCP, so all
+of the above applies to calls unchanged. The plugin keeps a WebSocket open to Asterisk's ARI and
+registers the lines while it's up. For each call it creates an `externalMedia` channel, bridges it to
+the caller and streams the audio both ways over RTP on localhost:
+
+| Call | Satellite frame |
+| --- | --- |
+| Call answered (or our outbound call picked up) | `WAKE` (or `OPEN` with the announcement) |
+| Caller's audio (RTP from Asterisk) | `AUD0`, all the time |
+| `TTS0` / `HUSH` | played out as paced 20 ms RTP packets / dropped |
+| Everything queued has played after `RDY0` | `MIC1` |
+| `CLOS` | hang up, once the last words have played |
+| `CALL` (an announcement) | ring the line |
+| Caller hangs up / presses the transfer digit | `BYE0` (and the call goes back to the dialplan) |
+
+The audio is G.711 mu-law at 8 kHz, which is what the phone line carries anyway, converted to and
+from 16 kHz with a windowed-sinc low-pass filter so speech recognition gets clean audio. Asterisk 18
+offers 16 kHz linear audio for `externalMedia` but drops it on the way back in, while mu-law works on
+every version. A gap in the caller's audio counts as silence, so phones with silence suppression still
+end their turns.
+
 ### The time on every message
 
 Hermes tells the agent only the date. Asked the time, a small model calls a tool, takes a couple of
@@ -526,13 +638,26 @@ faster-whisper model downloaded.
 **A name keeps coming out wrong.** Add it: `voice satellite words add Chudney`, then restart the
 gateway.
 
+### Phone lines
+
+- **`satellite phone test` says the login was refused.** The user and password must match a
+  `[user]` section in `ari.conf`, and `http.conf` must have the HTTP server enabled.
+- **Dialling the extension gives a dial tone or silence.** Nothing is connected to the ARI app: is
+  the gateway running with `phone.enabled: true`? The log says `Supernova phone: connected to
+  Asterisk`. The dialplan's `Stasis(...)` must name the same app (`phone.app`).
+- **The call is answered and hung up straight away.** The caller ID isn't one of the lines: the log
+  says which number called. Add it as a line, or set `answer_unknown: true`.
+- **You can hear the agent but it never hears you** (or the other way round): `rtp_host` must be this
+  machine's address as Asterisk sees it (`127.0.0.1` when Asterisk runs on the same machine), and no
+  firewall may block UDP between them.
+
 ## Development
 
 Run the tests in their own virtual environment (not Hermes'):
 
 ```bash
 python3 -m venv ~/venvs/satellite-tests
-~/venvs/satellite-tests/bin/pip install numpy onnxruntime sherpa-onnx pytest
+~/venvs/satellite-tests/bin/pip install numpy onnxruntime sherpa-onnx aiohttp pytest
 ~/venvs/satellite-tests/bin/python -m pytest ~/hermes_supernova_satellite/tests
 ```
 
@@ -541,10 +666,16 @@ enrolment hand-off. Given recordings and a model it also runs enrolment and iden
 end through the real server over TCP, with a simulated speaker streaming the audio (see the top of
 the file for `VOICEID_TEST_AUDIO`, `VOICEID_TEST_MODEL` and `VOICEID_TEST_VAD`).
 
+`tests/test_phone.py` runs phone calls against a fake Asterisk (ARI over HTTP and WebSocket, and
+RTP): answering, greeting, turns, hang-ups both ways, busy and unknown callers, announcements that
+ring the phone, the transfer digit, barge-in, and the mu-law codec and resampler.
+
 | File | What |
 | --- | --- |
 | `protocol.py` | Frame codec (`<4sI` tag + length), HELO parsing |
-| `server.py` | TCP server, speaker registry, turn-taking state machine (no Hermes imports) |
+| `server.py` | TCP server, endpoint registry, turn-taking state machine (no Hermes imports) |
+| `phone.py` | Phone lines: Asterisk ARI, calls, RTP, mu-law and 8/16 kHz conversion |
+| `phone_cli.py` | `satellite phone setup` / `test` / `off` |
 | `endpointing.py`, `vad.py` | Silero VAD and utterance endpointing |
 | `audio.py` | Resampling and decoding to 16 kHz int16 |
 | `adapter.py` | The Hermes platform adapter |
@@ -556,7 +687,7 @@ the file for `VOICEID_TEST_AUDIO`, `VOICEID_TEST_MODEL` and `VOICEID_TEST_VAD`).
 | `stt.py` | Speech-to-text: Parakeet download and decoding, the words list, Whisper's prompt |
 | `voiceid.py` | Voice ID: model download, voiceprint store, matching, enrolment |
 | `enrol.py` | Hand-off between `satellite enroll` and the gateway |
-| `cli.py` | `satellite setup` / `disable` / `enroll` / `voices` / `forget` / `words` |
+| `cli.py` | `satellite setup` / `disable` / `speakers` / `enroll` / `voices` / `forget` / `words` |
 | `scripts/eval_voiceid.py` | Tune voice ID thresholds on your own recordings |
 
 Not ported from Supernova yet: relay sessions (handing a conversation between agents).
