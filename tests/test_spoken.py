@@ -143,3 +143,21 @@ def test_later_messages_carry_only_voice_time_and_interruption():
 ])
 def test_context_tags_never_spoken(tag):
     assert spoken_text(tag + "Sure.") == "Sure."
+
+
+_WRAPPED = ('Cronjob Response: Reply with exactly: Here is your test call back fr\n(job_id: 793be58ed3df)\n'
+            '-------------\n\nHere is your test call back.\n\nTo stop or manage this job, send me a new message '
+            '(e.g. "stop reminder Reply with exactly: Here is your test call back fr").')
+
+
+def test_cron_wrapper_is_removed():
+    assert spoken.unwrap_cron(_WRAPPED) == "Here is your test call back."
+
+
+def test_cron_reply_over_several_paragraphs_is_kept_whole():
+    wrapped = _WRAPPED.replace("Here is your test call back.", "Bins tonight.\n\nAnd the recycling.")
+    assert spoken.unwrap_cron(wrapped) == "Bins tonight.\n\nAnd the recycling."
+
+
+def test_text_without_the_wrapper_is_untouched():
+    assert spoken.unwrap_cron("Dinner's ready.") == "Dinner's ready."

@@ -99,6 +99,19 @@ def _speaker_place(name: str) -> str:
     return name if name.lower().endswith("speaker") else f"{name} speaker"
 
 
+# Hermes' wrapper around a cron job's delivered output (cron.wrap_response, on by default): a header
+# naming the job, then the reply, then how to stop the job. Fine in a chat, nonsense read aloud.
+_CRON_WRAP = re.compile(r"\ACronjob Response: [^\n]*\n\(job_id: [^)\n]*\)\n-+\n\n(?P<body>.*?)"
+                        r"(?:\n\nTo stop or manage this job, send me a new message \(e\.g\. \"stop reminder "
+                        r"[^\n]*\"\)\.)?\s*\Z", re.DOTALL)
+
+
+def unwrap_cron(text: str) -> str:
+    """A cron job's reply without Hermes' delivery header and footer; other text as it is."""
+    m = _CRON_WRAP.match(text or "")
+    return m.group("body").strip() if m else text
+
+
 def compose_message(text: str, now: datetime.datetime, *, person: str = "", kind: str = "speaker",
                     line_name: str = "", announcement: str = "", first_turn: bool = False,
                     cut_in: bool = False) -> str:

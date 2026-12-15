@@ -30,7 +30,7 @@ from gateway.platforms.event import MessageEvent, MessageType
 from . import tools as intercom_tools
 from .audio import StreamResampler, decode_file_to_pcm, float_to_pcm
 from .protocol import SAMPLE_RATE
-from .spoken import compose_message, spoken_text
+from .spoken import compose_message, spoken_text, unwrap_cron
 from .server import Endpoint, IntercomServer, ServerSettings, parse_networks
 
 SOURCE_NAME = "Supernova intercom"  # the same for every endpoint: see on_utterance
@@ -57,11 +57,12 @@ PLATFORM_HINT = (
     "on the phone, and end_conversation hangs up the call. [You announced on the speaker: \"...\"] or "
     "[You phoned them to say: \"...\"]: you said that unprompted (a reminder or a message), and they're "
     "replying to it.\n\n"
-    "To call someone back or remind them later (\"call me back in five minutes\"), schedule a cron "
-    "job and leave its delivery as it is: its reply is spoken on this speaker, or rings this phone "
-    "line. Write the job's prompt as just the words to say, e.g. \"Reply with exactly: Hi Jesse, "
-    "here's the call back you asked for.\" Don't ask it to make a call or find a phone: answering "
-    "is all it does.\n\n"
+    "To call someone back or remind them later (\"call me back in five minutes\"): if you have the "
+    "call_back tool, use it (it rings this phone line or speaks on this speaker at that exact second). "
+    "Otherwise, or when the reminder has to look something up when it happens, schedule a cron job "
+    "and leave its delivery as it is: its reply is spoken here. Write a cron job's prompt as just the "
+    "words to say, e.g. \"Reply with exactly: Hi Jesse, here's the call back you asked for.\" Don't "
+    "ask it to make a call or find a phone: answering is all it does.\n\n"
     "Each message carries the time it was said, like [Sunday 13 December 2026, 12:38 pm AEDT]. The "
     "newest one is now: answer the time or date from it, don't look it up.\n\n"
     "A message with [Interrupted your reply to say:] means the person talked over you while you "
@@ -538,8 +539,9 @@ class SupernovaIntercomAdapter(BasePlatformAdapter):
             if current is not None:
                 self.server.note_reply_text(current, _plain(content))
             return SendResult(success=True, message_id=thread_id)
-        # No conversation: a notification (cron job, send_message). Announce it on the speaker.
-        text = _plain(content)
+        # No conversation: a notification (cron job, send_message). Announce it on the speaker,
+        # without the header and footer Hermes wraps a cron job's reply in.
+        text = _plain(unwrap_cron(content) if (metadata or {}).get("job_id") else content)
         if not text:
             return SendResult(success=True)
         self.server.announce(chat_id, text)
