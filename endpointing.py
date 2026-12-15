@@ -108,9 +108,16 @@ class BargeDetector:
         self._pending = np.zeros(0, np.float32)
         self._lookback = np.zeros(0, np.float32)
         self._run = 0
+        self._frames_heard, self._peak, self._best_run = 0, 0.0, 0
         reset = getattr(self.vad, "reset", None)
         if callable(reset):
             reset()
+
+    def summary(self) -> str:
+        """What it heard since the last reset, for tuning the threshold and minimum."""
+        return (f"{self._frames_heard * VAD_FRAME_SAMPLES / SAMPLE_RATE:.1f} s of mic audio, peak speech "
+                f"{self._peak:.2f}, longest run {self._best_run * 100} ms at {self.threshold:.2f} "
+                f"(needs {self.min_frames * 100} ms)")
 
     def feed(self, chunk: np.ndarray) -> Optional[np.ndarray]:
         """Feed float32 mono 16 kHz audio. Once someone is talking over the reply, returns the audio
@@ -120,7 +127,10 @@ class BargeDetector:
         while len(self._pending) >= VAD_FRAME_SAMPLES:
             frame = self._pending[:VAD_FRAME_SAMPLES]
             self._pending = self._pending[VAD_FRAME_SAMPLES:]
-            self._run = self._run + 1 if self.vad(frame) >= self.threshold else 0
+            prob = self.vad(frame)
+            self._run = self._run + 1 if prob >= self.threshold else 0
+            self._frames_heard += 1
+            self._peak, self._best_run = max(self._peak, prob), max(self._best_run, self._run)
             keep = int(LOOKBACK_S * SAMPLE_RATE) + self._run * VAD_FRAME_SAMPLES
             self._lookback = np.concatenate((self._lookback, frame))[-keep:]
             if self._run >= self.min_frames:

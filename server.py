@@ -119,7 +119,7 @@ class Endpoint:
     listening: bool = False  # audio gate: open between MIC1 and the end of an utterance
     turn_token: Optional[str] = None
     turn_audio: bool = False  # any speech was queued for the current turn
-    turn_spoke: bool = False  # anything was spoken this turn, reply or filler: barge-in is armed
+    playing: bool = False  # the speaker may still be playing this turn's speech: barge-in is armed
     turn_cues: set = field(default_factory=set)  # tool cues already said this turn
     last_filler_at: float = 0.0  # monotonic time of the last cue/notice, so they don't pile up
     turn_interrupted: bool = False  # barge-in during the current turn: drop the rest of its speech
@@ -205,9 +205,9 @@ class SatelliteServer:
                 return
             if is_reply:
                 ep.turn_audio = True
-            if not ep.turn_spoke and ep.barge is not None:
+            if not ep.playing and ep.barge is not None:
                 ep.barge.reset()  # fresh VAD state for listening over this turn's speech
-            ep.turn_spoke = True
+            ep.playing = True
         for chunk in P.chunk_pcm(pcm):
             self.send(ep, P.TTS0, chunk, audio=True)
 
@@ -264,7 +264,7 @@ class SatelliteServer:
         ep.session_active, ep.listening, ep.end_requested = True, False, False
         ep.turn_token, ep.turn_audio, ep.turn_texts = None, False, []
         ep.endpointer.reset()
-        ep.barged = False
+        ep.barged = ep.playing = False
         ep.person, ep.enrolment = None, None
         ep.speaker_track = self.voice.new_track() if self.voice is not None else None
         text, ep.announcement = self.settings.greeting, ""
@@ -300,7 +300,7 @@ class SatelliteServer:
         ep.session_active, ep.listening = False, False
         ep.turn_token, ep.end_requested = None, False
         ep.endpointer.reset()
-        ep.barged = False
+        ep.barged = ep.playing = False
         if was_active:
             self.send(ep, P.CLOS)
             closed = getattr(self.hooks, "on_session_closed", None)
@@ -359,7 +359,7 @@ class SatelliteServer:
             return
         token = uuid.uuid4().hex
         ep.turn_token, ep.turn_audio, ep.turn_texts, ep.turn_interrupted = token, False, [], False
-        ep.turn_spoke, ep.turn_cues = False, set()
+        ep.turn_cues = set()
         if self.settings.slow_notice_s > 0:
             self._spawn(ep, self._slow_notices(ep, token))
         try:
@@ -505,10 +505,15 @@ class SatelliteServer:
         """Someone talked over the reply: silence the speaker, cancel the turn, and record what
         they're saying as the next utterance, from just before they started."""
         logger.info("satellite %s: barge-in by voice", ep.endpoint_id)
+        ep.playing = False
         self.drop_queued_speech(ep)
         ep._out.appendleft(_Out(P.HUSH))  # ahead of anything still queued
         ep._out_ready.set()
-        await self._interrupt(ep)
+        if ep.turn_token is not None:
+            await self._interrupt(ep)
+        else:  # the agent had finished; the speaker was still playing its reply
+            with contextlib.suppress(Exception):
+                await self.hooks.on_interrupt(ep)
         ep.endpointer.begin(heard)
         ep.barged = True
         self._cancel_idle(ep)
@@ -645,16 +650,18 @@ class SatelliteServer:
             if ep.barged:
                 self._feed_barged(ep, pcm_to_float(payload))
                 return
-            if ep.turn_token is not None:
-                # Echo-cancelling speakers keep their mic on while they talk: listen for barge-in.
-                if ep.barge is not None and ep.turn_spoke and not ep.turn_interrupted:
+            if ep.playing and ep.barge is not None:
+                # Echo-cancelling speakers keep their mic on while they talk: listen for barge-in,
+                # until the speaker says it has finished playing (MIC1), which is usually well
+                # after the agent finished the turn.
+                if not ep.turn_interrupted or ep.turn_token is None:
                     heard = ep.barge.feed(pcm_to_float(payload))
                     if heard is not None:
                         await self._voice_barge_in(ep, heard)
                         self._feed_barged(ep, ep.barge.take_rest())
                 return
-            if not ep.listening:
-                return  # backlog from a finished listening window
+            if ep.turn_token is not None or not ep.listening:
+                return  # backlog from a finished listening window, or a turn without speech yet
             was_recording = ep.endpointer.recording
             utterance = ep.endpointer.feed(pcm_to_float(payload))
             if ep.endpointer.recording and not was_recording:
@@ -667,6 +674,10 @@ class SatelliteServer:
             text = payload.decode("utf-8", errors="replace").strip() if payload else ""
             self._spawn(ep, self._open_session(ep, text))
         elif tag == P.MIC1:
+            if ep.playing:  # the speaker has finished playing the reply
+                ep.playing = False
+                if ep.barge is not None:
+                    logger.info("satellite %s: listened over the reply: %s", ep.endpoint_id, ep.barge.summary())
             if ep.session_active and ep.turn_token is None:
                 ep.listening = True
                 if not ep.barged:  # else the words that cut in are already being recorded
@@ -690,7 +701,7 @@ class SatelliteServer:
             logger.debug("satellite %s: ignoring frame %r", ep.endpoint_id, tag)
 
     def _end_listening(self, ep: Endpoint, utterance: np.ndarray) -> None:
-        ep.listening = False
+        ep.listening = ep.playing = False
         self._cancel_idle(ep)
         self.send(ep, P.THNK)  # immediately, so the satellite stops streaming and shows thinking
         self._spawn(ep, self._utterance(ep, utterance))

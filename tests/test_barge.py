@@ -236,3 +236,47 @@ def test_noise_that_triggers_it_goes_back_to_listening():
         assert not ep.barged and ep.turn_token is None and len(hooks.utterances) == 1
         await _teardown(srv, spk)
     asyncio.run(run())
+
+
+def test_barge_in_after_the_agent_finished_while_the_speaker_still_plays():
+    """The usual case: speech is made faster than it plays, so the turn ends long before the speaker
+    stops talking. Listening carries on until the speaker's MIC1 says playback is done."""
+    async def run():
+        srv, hooks, spk = await _setup({"echo_cancelling": True})
+        ep = srv.get("kitchen")
+        await srv.turn_finished(ep, hooks.utterances[0][1])
+        await spk.until(P.RDY0)  # the speaker is still playing the reply
+        await spk.send(P.AUD0, pcm(SPEECH, 3))
+        await spk.until(P.HUSH)
+        assert hooks.interrupts == 1 and ep.barged
+        await spk.send(P.MIC1)  # playback flushed, so it goes straight to listening
+        await spk.send(P.AUD0, pcm(SPEECH, 2) + pcm(QUIET, 5))
+        await spk.until(P.THNK)
+        await spk.until(P.TTS0)
+        assert len(hooks.utterances) == 2 and not ep.barged
+        await _teardown(srv, spk)
+    asyncio.run(run())
+
+
+def test_listening_over_the_reply_stops_at_mic1():
+    async def run():
+        srv, hooks, spk = await _setup({"echo_cancelling": True})
+        ep = srv.get("kitchen")
+        await srv.turn_finished(ep, hooks.utterances[0][1])
+        await spk.until(P.RDY0)
+        await spk.send(P.AUD0, pcm(SPEECH, 2))  # not enough
+        await spk.send(P.MIC1)  # the reply finished playing
+        await asyncio.sleep(0.05)
+        assert not ep.playing and ep.listening
+        await spk.send(P.AUD0, pcm(SPEECH, 4) + pcm(QUIET, 5))  # an ordinary next turn
+        await spk.until(P.THNK)
+        assert P.HUSH not in spk.frames and hooks.interrupts == 0
+        await _teardown(srv, spk)
+    asyncio.run(run())
+
+
+def test_summary_reports_what_it_heard():
+    det = endpointing.BargeDetector(lambda f: 0.6, threshold=0.8, min_s=0.3)
+    det.feed(_f(SPEECH, 10))
+    assert det.summary() == ("1.0 s of mic audio, peak speech 0.60, longest run 0 ms at 0.80 "
+                             "(needs 300 ms)")
