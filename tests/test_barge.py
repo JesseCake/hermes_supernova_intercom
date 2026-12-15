@@ -280,3 +280,46 @@ def test_summary_reports_what_it_heard():
     det.feed(_f(SPEECH, 10))
     assert det.summary() == ("1.0 s of mic audio, peak speech 0.60, longest run 0 ms at 0.80 "
                              "(needs 300 ms)")
+
+
+def test_talking_over_the_goodbye_cancels_the_hang_up():
+    async def run():
+        srv, hooks, spk = await _setup({"echo_cancelling": True})
+        ep = srv.get("kitchen")
+        ep.end_requested = True  # the agent hung up with this reply
+        await srv.turn_finished(ep, hooks.utterances[0][1])
+        assert P.CLOS not in await spk.quiet_for(0.1)  # not while the goodbye is still playing
+        await spk.send(P.AUD0, pcm(SPEECH, 3))
+        await spk.until(P.HUSH)
+        await spk.send(P.AUD0, pcm(SPEECH, 2) + pcm(QUIET, 5))
+        await spk.until(P.THNK)
+        await spk.until(P.TTS0)
+        assert len(hooks.utterances) == 2 and ep.session_active
+        assert P.CLOS not in await spk.quiet_for(1.0)
+        await _teardown(srv, spk)
+    asyncio.run(run())
+
+
+def test_the_hang_up_waits_for_the_goodbye_to_play():
+    async def run():
+        srv, hooks, spk = await _setup({"echo_cancelling": True})
+        ep = srv.get("kitchen")
+        ep.end_requested = True
+        ep.play_until += 0.4  # a longer goodbye
+        await srv.turn_finished(ep, hooks.utterances[0][1])
+        assert P.CLOS not in await spk.quiet_for(0.5)
+        await spk.until(P.CLOS)
+        assert not ep.session_active
+        await _teardown(srv, spk)
+    asyncio.run(run())
+
+
+def test_speakers_without_voice_barge_in_hang_up_at_once():
+    async def run():
+        srv, hooks, spk = await _setup(None)
+        ep = srv.get("kitchen")
+        ep.end_requested = True
+        await srv.turn_finished(ep, hooks.utterances[0][1])
+        await spk.until(P.CLOS, timeout=0.2)
+        await _teardown(srv, spk)
+    asyncio.run(run())
