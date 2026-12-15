@@ -120,7 +120,9 @@ class Endpoint:
     listening: bool = False  # audio gate: open between MIC1 and the end of an utterance
     turn_token: Optional[str] = None
     turn_audio: bool = False  # any speech was queued for the current turn
-    playing: bool = False  # the speaker may still be playing this turn's speech: barge-in is armed
+    playing: bool = False  # the speaker may still be playing speech: barge-in is armed
+    playing_greeting: bool = False  # ...and it's the greeting (or announcement), not a reply
+    had_turn: bool = False  # this conversation has had a turn (later speech outside one is a reply)
     play_until: float = 0.0  # monotonic time the speaker should finish playing what it was sent
     turn_cues: set = field(default_factory=set)  # tool cues already said this turn
     last_filler_at: float = 0.0  # monotonic time of the last cue/notice, so they don't pile up
@@ -207,11 +209,21 @@ class SatelliteServer:
                 return
             if is_reply:
                 ep.turn_audio = True
-            if not ep.playing and ep.barge is not None:
-                ep.barge.reset()  # fresh VAD state for listening over this turn's speech
-            ep.playing = True
+            self._arm_barge(ep, greeting=False)
+        elif ep.session_active and ep.enrolment is None:
+            # The greeting (or announcement) too, for anyone who starts talking straight away; and
+            # a reply spoken from text after its turn ended. Not voice enrolment's prompts.
+            self._arm_barge(ep, greeting=not ep.had_turn)
         for chunk in P.chunk_pcm(pcm):
             self.send(ep, P.TTS0, chunk, audio=True)
+
+    @staticmethod
+    def _arm_barge(ep: Endpoint, greeting: bool) -> None:
+        if ep.barge is None or ep.barged:
+            return
+        if not ep.playing:
+            ep.barge.reset()  # fresh VAD state for listening over this speech
+        ep.playing, ep.playing_greeting = True, greeting
 
     def drop_queued_speech(self, ep: Endpoint) -> None:
         kept = [o for o in ep._out if not o.audio]
@@ -269,7 +281,7 @@ class SatelliteServer:
         ep.session_active, ep.listening, ep.end_requested = True, False, False
         ep.turn_token, ep.turn_audio, ep.turn_texts = None, False, []
         ep.endpointer.reset()
-        ep.barged = ep.playing = ep.cut_in = False
+        ep.barged = ep.playing = ep.cut_in = ep.had_turn = False
         ep.person, ep.enrolment = None, None
         ep.speaker_track = self.voice.new_track() if self.voice is not None else None
         text, ep.announcement = self.settings.greeting, ""
@@ -365,7 +377,7 @@ class SatelliteServer:
             return
         token = uuid.uuid4().hex
         ep.turn_token, ep.turn_audio, ep.turn_texts, ep.turn_interrupted = token, False, [], False
-        ep.turn_cues = set()
+        ep.turn_cues, ep.had_turn = set(), True
         if self.settings.slow_notice_s > 0:
             self._spawn(ep, self._slow_notices(ep, token))
         try:
@@ -528,8 +540,9 @@ class SatelliteServer:
     async def _voice_barge_in(self, ep: Endpoint, heard: np.ndarray) -> None:
         """Someone talked over the reply: silence the speaker, cancel the turn, and record what
         they're saying as the next utterance, from just before they started."""
-        logger.info("satellite %s: barge-in by voice", ep.endpoint_id)
-        ep.cut_in = True
+        logger.info("satellite %s: barge-in by voice%s", ep.endpoint_id,
+                    " over the greeting" if ep.playing_greeting else "")
+        ep.cut_in = not ep.playing_greeting  # talking over "I'm here" interrupts nothing
         ep.playing = ep.end_requested = False  # and no hang-up after it
         self.drop_queued_speech(ep)
         ep._out.appendleft(_Out(P.HUSH))  # ahead of anything still queued
@@ -714,7 +727,7 @@ class SatelliteServer:
                     self._end_listening(ep, utterance)
         elif tag == P.INT0:
             logger.info("satellite %s: barge-in", ep.endpoint_id)
-            ep.cut_in = ep.cut_in or ep.playing or ep.turn_token is not None
+            ep.cut_in = ep.cut_in or (ep.playing and not ep.playing_greeting) or ep.turn_token is not None
             await self._interrupt(ep)
         elif tag == P.BYE0:
             logger.info("satellite %s: hang-up", ep.endpoint_id)

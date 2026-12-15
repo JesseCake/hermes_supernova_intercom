@@ -323,3 +323,52 @@ def test_speakers_without_voice_barge_in_hang_up_at_once():
         await spk.until(P.CLOS, timeout=0.2)
         await _teardown(srv, spk)
     asyncio.run(run())
+
+
+def test_talking_over_the_greeting_becomes_the_first_message():
+    async def run():
+        hooks = Hooks()
+        srv = server_mod.SatelliteServer(
+            hooks, server_mod.ServerSettings(host="127.0.0.1", port=0, slow_notice_s=0, idle_timeout_s=0,
+                                             silence_s=0.3),
+            vad_factory=lambda: loud_vad)
+        hooks.server = srv
+        await srv.start()
+        reader, writer = await asyncio.open_connection("127.0.0.1", srv.port)
+        spk = Speaker(reader, writer)
+        await spk.send(P.HELO, json.dumps({"id": "kitchen", "features": {"echo_cancelling": True}}).encode())
+        await spk.send(P.WAKE)
+        await spk.until(P.TTS0)  # "I'm here", and they're already talking
+        await spk.send(P.AUD0, pcm(SPEECH, 3))
+        await spk.until(P.HUSH)
+        ep = srv.get("kitchen")
+        assert ep.barged and not ep.cut_in  # nothing was interrupted but a hello
+        if P.RDY0 not in spk.frames:  # usually already sent: the greeting is queued in one go
+            await spk.until(P.RDY0)
+        await spk.send(P.MIC1)
+        await spk.send(P.AUD0, pcm(SPEECH, 2) + pcm(QUIET, 5))
+        await spk.until(P.THNK)
+        await spk.until(P.TTS0)
+        assert len(hooks.utterances) == 1 and hooks.interrupts == 1
+        await _teardown(srv, spk)
+    asyncio.run(run())
+
+
+def test_greeting_not_listened_over_without_echo_cancelling():
+    async def run():
+        hooks = Hooks()
+        srv = server_mod.SatelliteServer(
+            hooks, server_mod.ServerSettings(host="127.0.0.1", port=0, slow_notice_s=0, idle_timeout_s=0),
+            vad_factory=lambda: loud_vad)
+        hooks.server = srv
+        await srv.start()
+        reader, writer = await asyncio.open_connection("127.0.0.1", srv.port)
+        spk = Speaker(reader, writer)
+        await spk.send(P.HELO, b'{"id": "kitchen"}')
+        await spk.send(P.WAKE)
+        await spk.until(P.RDY0)
+        await spk.send(P.AUD0, pcm(SPEECH, 5))
+        assert P.HUSH not in await spk.quiet_for(0.2)
+        assert not srv.get("kitchen").playing
+        await _teardown(srv, spk)
+    asyncio.run(run())

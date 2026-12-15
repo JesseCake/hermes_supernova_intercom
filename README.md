@@ -399,7 +399,8 @@ when it connects:
 {"id": "kitchen", "name": "Kitchen", "features": {"echo_cancelling": true}}
 ```
 
-and then keeps streaming mic audio while it's thinking and speaking. Once it has started speaking,
+and then keeps streaming mic audio while it's thinking and speaking, from the greeting on. Once
+it has started speaking (the greeting counts: some people start talking straight after the wake word),
 the plugin listens to that audio with the same Silero VAD, but stricter: every 100 ms frame for
 `barge_min_s` (0.3 s) must be at least `barge_threshold` (0.8) likely to be speech, so a cough, a
 clatter or leftover echo doesn't count. When someone does talk over it:
