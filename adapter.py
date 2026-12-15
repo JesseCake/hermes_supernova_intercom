@@ -57,6 +57,11 @@ PLATFORM_HINT = (
     "on the phone, and end_conversation hangs up the call. [You announced on the speaker: \"...\"] or "
     "[You phoned them to say: \"...\"]: you said that unprompted (a reminder or a message), and they're "
     "replying to it.\n\n"
+    "To call someone back or remind them later (\"call me back in five minutes\"), schedule a cron "
+    "job and leave its delivery as it is: its reply is spoken on this speaker, or rings this phone "
+    "line. Write the job's prompt as just the words to say, e.g. \"Reply with exactly: Hi Jesse, "
+    "here's the call back you asked for.\" Don't ask it to make a call or find a phone: answering "
+    "is all it does.\n\n"
     "Each message carries the time it was said, like [Sunday 13 December 2026, 12:38 pm AEDT]. The "
     "newest one is now: answer the time or date from it, don't look it up.\n\n"
     "A message with [Interrupted your reply to say:] means the person talked over you while you "
@@ -524,7 +529,9 @@ class SupernovaIntercomAdapter(BasePlatformAdapter):
         if ep is None:
             return SendResult(success=False, error=f"Speaker or phone line {chat_id!r} is not connected")
         thread_id = (metadata or {}).get("thread_id")
-        if thread_id:
+        # A cron job's output (job_id) is always an announcement, even though it carries the thread
+        # of the conversation that scheduled it: that conversation is long over by then.
+        if thread_id and not (metadata or {}).get("job_id"):
             # Text belonging to a conversation: the reply itself (spoken by auto-TTS; kept as a
             # fallback in case no audio is produced), or late text for a conversation that ended.
             current = self.server.find_by_thread(chat_id, thread_id)
