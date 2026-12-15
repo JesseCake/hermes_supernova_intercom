@@ -178,6 +178,7 @@ class Hooks:
         self.server = None
         self.spoken = []
         self.utterances = []
+        self.turn_counts = []
         self.interrupts = 0
         self.reply_s = reply_s
 
@@ -191,6 +192,7 @@ class Hooks:
 
     async def on_utterance(self, ep, text, token):
         self.utterances.append(text)
+        self.turn_counts.append(ep.turn_count)
         await self.server.speak(ep, "A reply.")
         await self.server.turn_finished(ep, token)
 
@@ -392,6 +394,7 @@ def test_talking_over_a_reply_stops_it():
         assert hooks.interrupts == 1
         ast.say(0.0, 600)  # and what they said is the next turn
         await until(lambda: len(hooks.utterances) == 2)
+        assert hooks.turn_counts == [1, 2]  # only the first message carries the line's tag
         await _teardown(ast, srv, gw)
     asyncio.run(run())
 

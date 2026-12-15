@@ -148,6 +148,7 @@ class Endpoint:
     playing: bool = False  # the speaker may still be playing speech: barge-in is armed
     playing_greeting: bool = False  # ...and it's the greeting (or announcement), not a reply
     had_turn: bool = False  # this conversation has had a turn (later speech outside one is a reply)
+    turn_count: int = 0  # turns this conversation has started (the first carries its context tag)
     play_until: float = 0.0  # monotonic time the speaker should finish playing what it was sent
     turn_cues: set = field(default_factory=set)  # tool cues already said this turn
     last_filler_at: float = 0.0  # monotonic time of the last cue/notice, so they don't pile up
@@ -205,6 +206,9 @@ class IntercomServer:
         self._endpoints.clear()
 
     # ── registry ─────────────────────────────────────────────────────────────
+
+    def endpoints(self) -> list[Endpoint]:
+        return list(self._endpoints.values())
 
     def get(self, endpoint_id: str) -> Optional[Endpoint]:
         return self._endpoints.get(endpoint_id)
@@ -306,6 +310,7 @@ class IntercomServer:
         ep.turn_token, ep.turn_audio, ep.turn_texts = None, False, []
         ep.endpointer.reset()
         ep.barged = ep.playing = ep.cut_in = ep.had_turn = False
+        ep.turn_count = 0
         ep.person, ep.enrolment = None, None
         ep.speaker_track = self.voice.new_track() if self.voice is not None else None
         text = self.settings.greeting if ep.greeting is None else ep.greeting
@@ -404,6 +409,7 @@ class IntercomServer:
         token = uuid.uuid4().hex
         ep.turn_token, ep.turn_audio, ep.turn_texts, ep.turn_interrupted = token, False, [], False
         ep.turn_cues, ep.had_turn = set(), True
+        ep.turn_count += 1
         if self.settings.slow_notice_s > 0:
             self._spawn(ep, self._slow_notices(ep, token))
         try:

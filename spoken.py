@@ -81,6 +81,48 @@ INTERRUPT_TAG = "[Interrupted your reply to say:] "
 _INTERRUPT_TAG = re.compile(r"\[\s*Interrupted your reply[^\]\n]{0,30}\]\s*", re.IGNORECASE)
 
 
+# How the conversation started, on its first message only. In the message rather than the system prompt
+# (Hermes' channel_prompt), so every speaker, phone line and announcement shares one prompt start.
+SPEAKER_TAG = "[Identified by voice: {name}] "
+PHONE_TAG = "[Phone call on the {name} line] "
+PLACE_TAG = "[Via the {name}] "
+ANNOUNCED_TAG = '[You announced on the speaker: "{text}"] '
+PHONED_TAG = '[You phoned them to say: "{text}"] '
+_CONTEXT_TAG = re.compile(r'\[\s*(?:Phone call on the [^\]\n]{0,80} line|Via the [^\]\n]{1,80}'
+                          r'|You (?:announced on the speaker|phoned them to say):\s*"[^\n]{0,2000}?")\s*\]\s*',
+                          re.IGNORECASE)
+
+
+def _speaker_place(name: str) -> str:
+    """ "Kitchen" -> "Kitchen speaker"; "Studio Speaker" stays as it is."""
+    name = name.strip() or "house"
+    return name if name.lower().endswith("speaker") else f"{name} speaker"
+
+
+def compose_message(text: str, now: datetime.datetime, *, person: str = "", kind: str = "speaker",
+                    line_name: str = "", announcement: str = "", first_turn: bool = False,
+                    cut_in: bool = False) -> str:
+    """The message the agent gets: [voice] [how it started] [time] [interrupted] words.
+
+    The voice tag stays first (supernova-memory and gym-tracker read it there). Where the conversation
+    is (which speaker, which phone line) and how it started (a reply to an announcement) go on its
+    first message only."""
+    parts = []
+    if person:
+        parts.append(SPEAKER_TAG.format(name=person))
+    if first_turn:
+        if kind == "phone":
+            parts.append(PHONE_TAG.format(name=line_name))
+        else:
+            parts.append(PLACE_TAG.format(name=_speaker_place(line_name)))
+        if announcement:
+            parts.append((PHONED_TAG if kind == "phone" else ANNOUNCED_TAG).format(text=announcement))
+    parts.append(time_tag(now))
+    if cut_in:
+        parts.append(INTERRUPT_TAG)
+    return "".join(parts) + text
+
+
 def time_tag(now: datetime.datetime) -> str:
     """The tag stamped on each spoken message: when it was said, in 12-hour time with its zone.
 
@@ -118,6 +160,7 @@ def spoken_text(text: str) -> str:
     text = _SPEAKER_TAG.sub("", text)
     text = _TIME_TAG.sub("", text)
     text = _INTERRUPT_TAG.sub("", text)
+    text = _CONTEXT_TAG.sub("", text)
     text = _SYSTEM_NOTE.sub("", text)
     text = _SILENCE.sub("", text.strip())
     return re.sub(r"[ \t]{2,}", " ", text).strip()

@@ -30,8 +30,10 @@ from gateway.platforms.event import MessageEvent, MessageType
 from . import tools as intercom_tools
 from .audio import StreamResampler, decode_file_to_pcm, float_to_pcm
 from .protocol import SAMPLE_RATE
-from .spoken import INTERRUPT_TAG, spoken_text, time_tag
+from .spoken import compose_message, spoken_text
 from .server import Endpoint, IntercomServer, ServerSettings, parse_networks
+
+SOURCE_NAME = "Supernova intercom"  # the same for every endpoint: see on_utterance
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +53,10 @@ PLATFORM_HINT = (
     "tool call hangs up: anything you write about hanging up is read aloud.\n\n"
     "A message may start with [Identified by voice: Name]: the speaker recognised that person by "
     "their voice. Without it you don't know who is speaking, so don't guess a name.\n\n"
+    "A conversation's first message says how it started. [Phone call on the Office Desk line]: you're "
+    "on the phone, and end_conversation hangs up the call. [You announced on the speaker: \"...\"] or "
+    "[You phoned them to say: \"...\"]: you said that unprompted (a reminder or a message), and they're "
+    "replying to it.\n\n"
     "Each message carries the time it was said, like [Sunday 13 December 2026, 12:38 pm AEDT]. The "
     "newest one is now: answer the time or date from it, don't look it up.\n\n"
     "A message with [Interrupted your reply to say:] means the person talked over you while you "
@@ -58,7 +64,6 @@ PLATFORM_HINT = (
     "they said now. Don't carry on with the old reply, and repeat it only if they ask.\n\n"
     "Never read any of these tags aloud.")
 
-SPEAKER_TAG = "[Identified by voice: {name}] "
 
 _MD = re.compile(r"[*_`#>~]|\[([^\]]*)\]\([^)]*\)")
 
@@ -375,31 +380,24 @@ class SupernovaIntercomAdapter(BasePlatformAdapter):
         # The speaker stays the session's user (routing and the allowed-users list key on it). Who
         # voice ID recognised travels only as the [Identified by voice: Name] tag in the text: Hermes refuses
         # adapter metadata on native messages (all but WhatsApp's), so a turn_author can't be set.
-        source = self.build_source(chat_id=ep.endpoint_id, chat_name=ep.name, chat_type="dm",
-                                   user_id=ep.endpoint_id, user_name=ep.name, thread_id=ep.thread_id)
+        # One display name for every endpoint: Hermes writes it into the system prompt ("DM with ..."),
+        # so per-endpoint names gave each speaker and phone line its own prompt start, which the
+        # llama-cache plugin can't share. The endpoint's own name reaches the agent in the first
+        # message's tag instead, and list_channels keeps it as the send_message target name.
+        source = self.build_source(chat_id=ep.endpoint_id, chat_name=SOURCE_NAME, chat_type="dm",
+                                   user_id=ep.endpoint_id, user_name=SOURCE_NAME, thread_id=ep.thread_id)
         from .guard import is_closing
         ep.closing_turn = is_closing(text)
-        # The time it was said, then who said it (the voice tag stays first: memory reads it there).
-        # Whether they cut into the reply goes last, right before their words.
-        if ep.cut_in:
-            ep.cut_in = False
-            text = INTERRUPT_TAG + text
-        text = time_tag(_now()) + text
+        # Everything about the turn travels in the message itself, never in Hermes' channel_prompt:
+        # that goes into the system prompt, and would give each line and announcement its own prompt
+        # start, so the llama-cache plugin could never reuse one.
         person = getattr(ep, "person", None)
-        if person is not None:
-            text = SPEAKER_TAG.format(name=person.name) + text
-        prompts = []
-        if ep.kind == "phone":
-            prompts.append(f"This conversation is a phone call on the {ep.name} line. end_conversation "
-                           f"hangs up the call.")
-        if ep.announcement:
-            where = "phoning them with" if ep.kind == "phone" else "announcing on the speaker"
-            prompts.append(f"This conversation started with you {where}: \"{ep.announcement}\". The user "
-                           f"is now replying to it.")
-        channel_prompt = " ".join(prompts) or None
+        text = compose_message(text, _now(), person=person.name if person is not None else "", kind=ep.kind,
+                               line_name=ep.name, announcement=ep.announcement,
+                               first_turn=ep.turn_count == 1, cut_in=ep.cut_in)
+        ep.cut_in = False
         event = MessageEvent(text=text, message_type=MessageType.VOICE, source=source,
-                             message_id=turn_token, timestamp=datetime.datetime.now(),
-                             channel_prompt=channel_prompt)
+                             message_id=turn_token, timestamp=datetime.datetime.now())
         from gateway.platforms.helpers import sender_may_see_activity
         if not sender_may_see_activity(self, event):
             # The gateway would drop it without finishing the turn; tell the person instead of hanging.
@@ -542,6 +540,10 @@ class SupernovaIntercomAdapter(BasePlatformAdapter):
 
     async def send_typing(self, chat_id: str, metadata=None) -> None:
         """THNK is sent once when the user stops talking; repeating it would re-beep the Pi client."""
+
+    async def list_channels(self) -> list[dict[str, Any]]:
+        """The connected speakers and phone lines, by name, for send_message's target list."""
+        return [{"id": ep.endpoint_id, "name": ep.name, "type": "dm"} for ep in self.server.endpoints()]
 
     async def get_chat_info(self, chat_id: str) -> dict[str, Any]:
         ep = self.server.get(chat_id)

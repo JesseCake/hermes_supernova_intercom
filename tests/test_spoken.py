@@ -106,3 +106,40 @@ def test_ordinary_reply_mentioning_silence_is_spoken():
 def test_interrupt_tag_never_spoken():
     assert spoken_text("[Interrupted your reply to say:] Sure, stopping.") == "Sure, stopping."
     assert spoken.INTERRUPT_TAG == "[Interrupted your reply to say:] "
+
+
+_AT = _dt.datetime(2026, 12, 15, 17, 45, tzinfo=_MELB)
+_WHEN = "[Tuesday 15 December 2026, 5:45 pm AEDT] "
+
+
+def test_first_speaker_message_says_where():
+    assert (spoken.compose_message("lights off", _AT, person="Jesse", line_name="Kitchen", first_turn=True)
+            == "[Identified by voice: Jesse] [Via the Kitchen speaker] " + _WHEN + "lights off")
+    assert spoken.compose_message("hi", _AT, line_name="Studio Speaker", first_turn=True).startswith(
+        "[Via the Studio Speaker] ")
+
+
+def test_first_phone_message_says_which_line_and_what_was_phoned():
+    msg = spoken.compose_message("thanks", _AT, kind="phone", line_name="Office Desk",
+                                 announcement="Dinner's ready.", first_turn=True)
+    assert msg == '[Phone call on the Office Desk line] [You phoned them to say: "Dinner\'s ready."] ' + _WHEN + "thanks"
+
+
+def test_reply_to_a_speaker_announcement():
+    msg = spoken.compose_message("which bin?", _AT, line_name="Kitchen", announcement="Bins tonight.",
+                                 first_turn=True)
+    assert '[You announced on the speaker: "Bins tonight."] ' in msg
+
+
+def test_later_messages_carry_only_voice_time_and_interruption():
+    msg = spoken.compose_message("stop", _AT, person="Dean", kind="phone", line_name="Office Desk",
+                                 announcement="Dinner's ready.", cut_in=True)
+    assert msg == "[Identified by voice: Dean] " + _WHEN + "[Interrupted your reply to say:] stop"
+
+
+@pytest.mark.parametrize("tag", [
+    "[Phone call on the Office Desk line] ", "[Via the Kitchen speaker] ",
+    '[You announced on the speaker: "Bins tonight."] ', '[You phoned them to say: "Dinner\'s ready."] ',
+])
+def test_context_tags_never_spoken(tag):
+    assert spoken_text(tag + "Sure.") == "Sure."

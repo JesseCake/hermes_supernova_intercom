@@ -352,6 +352,12 @@ From then on a recognised person's message reaches the agent as
 doesn't know who it's talking to. Voice ID is for personalisation, not security: a recording or a
 good impression can fool it, so don't let it unlock anything.
 
+A conversation's first message also says where it is and how it started:
+`[Via the Kitchen speaker]`, `[Phone call on the Office Desk line]`, or, when someone answers an
+announcement, `[You announced on the speaker: "…"]`. These ride in the message, never the system prompt,
+so every speaker, phone line and announcement shares one prompt start, and a prompt cache such as
+[hermes_llama_cache](https://github.com/JesseCake/hermes_llama_cache) reuses it across all of them.
+
 Tuning, under `platforms.supernova_intercom.extra.voice_id`:
 
 ```yaml
