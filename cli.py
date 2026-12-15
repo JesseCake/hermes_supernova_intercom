@@ -26,7 +26,8 @@ def register_cli(parser: argparse.ArgumentParser) -> None:
                         description="Asks for each choice with a default (Enter accepts it). Any option "
                                     "given on the command line is not asked; -y asks nothing.")
     p.add_argument("--voice", default=None,
-                   help="Piper voice: a path to your .onnx (its .onnx.json beside it) or a voice name. "
+                   help="Piper voice: a path to your .onnx (its .onnx.json beside it), a Hugging Face "
+                        "repo (owner/repo or its huggingface.co link; downloaded once) or a voice name. "
                         "Omit to keep the current TTS settings.")
     p.add_argument("--allow", default=None, metavar="IDS",
                    help="Only these speaker ids (comma separated). Default: every speaker on the LAN.")
@@ -293,7 +294,19 @@ def words(args: argparse.Namespace) -> int:
 
 
 def _resolve_voice(voice: str) -> str | None:
-    """An existing .onnx path (absolute, ~ expanded) or a bare voice name; None if a path is wrong."""
+    """An existing .onnx path (absolute, ~ expanded), a Hugging Face voice (downloaded once, its local
+    path returned) or a bare voice name; None if a path is wrong or the download failed."""
+    from . import hf_voice
+
+    hf = hf_voice.parse(voice)
+    if hf is not None:
+        try:
+            path = hf_voice.fetch(hf)
+        except hf_voice.VoiceError as exc:
+            print(f"✗ {exc}")
+            return None
+        print(f"✓ Piper voice from Hugging Face: {hf.repo} ({path.name}), saved in {path.parent}")
+        return str(path)
     looks_like_path = os.sep in voice or voice.startswith("~") or voice.endswith(".onnx")
     if not looks_like_path:
         return voice
@@ -377,7 +390,7 @@ def _choose_voice(home: Path, current: str) -> str | None:
         print(f"  {i}) {v}")
     keep = len(options) + 1
     print(f"  {keep}) keep current{f' ({current})' if current else ''}")
-    print("  or type a path to an .onnx file")
+    print("  or type a path to an .onnx file, or a Hugging Face repo (owner/repo or its link)")
     default = "1" if voices else str(keep)
     while True:
         answer = _ask("Choice", default)

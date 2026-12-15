@@ -123,7 +123,7 @@ Piper's download cache. Options skip the matching question; `-y` asks nothing:
 
 | Option | Default | What it does |
 |---|---|---|
-| `--voice PATH` | keep current | Piper voice: your `.onnx` (with its `.onnx.json` beside it), or a stock voice name |
+| `--voice PATH` | keep current | Piper voice: your `.onnx` (with its `.onnx.json` beside it), a Hugging Face repo, or a stock voice name |
 | `--allow kitchen,lounge` | every speaker on the LAN | Only these speaker ids may talk |
 | `--port N` | 10400 | Listen port |
 | `--stt parakeet\|whisper` | `parakeet` | Speech-to-text engine (see [Speech-to-text](#speech-to-text)) |
@@ -138,6 +138,18 @@ Piper's download cache. Options skip the matching question; `-y` asks nothing:
 | `-y` | | Ask nothing |
 
 `voice intercom disable` turns the whole intercom off again (speakers and phone lines).
+
+A Piper voice on Hugging Face can be given by its repo: the link copied from the site, `hf:owner/repo`,
+or just `owner/repo`.
+
+```bash
+voice intercom setup --voice https://huggingface.co/campwill/HAL-9000-Piper-TTS
+```
+
+The voice and its `.onnx.json` are downloaded once into
+`~/.cache/hermes-supernova-intercom/voices/`, pinned to the repo's current commit, and Piper is
+pointed at that copy. A repo with several voices needs one named: `owner/repo/voice.onnx`. `@rev`
+picks a branch, tag or commit: `owner/repo@v2`.
 
 What it writes to the voice profile's `config.yaml` (you can also write this by hand):
 
