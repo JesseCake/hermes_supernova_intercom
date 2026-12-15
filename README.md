@@ -190,6 +190,9 @@ platforms:
       close_phrase: "finish conversation"
       allowed_networks: "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7,fe80::/10"
       token: ""                    # if set, speakers must send it in their HELO (or SUPERNOVA_SATELLITE_TOKEN)
+      voice_barge_in: true         # talk over a reply to stop it; see "Barge-in" below
+      barge_threshold: 0.8
+      barge_min_s: 0.3
       tool_cues:                   # see "Tool cues" below
         web: "Let me look that up."
         memory: ""
@@ -348,13 +351,13 @@ Each speaker keeps one TCP connection to the plugin. Every frame is a 4-byte tag
 
 | Speaker → Hermes | | Hermes → speaker | |
 | --- | --- | --- | --- |
-| `HELO` | JSON: id, name, (token) | `RDY0` | your turn: open the mic |
+| `HELO` | JSON: id, name, (token), (features) | `RDY0` | your turn: open the mic |
 | `WAKE` / `OPEN` | wake word or button | `TTS0` | speech audio, in chunks |
 | `MIC1` | microphone open | `THNK` | utterance received, thinking |
 | `AUD0` | microphone audio | `BEEP` | a cue tone |
 | `STOP` | done talking (push-to-talk released) | `CALL` | start a conversation (announcement) |
 | `INT0` | barge-in | `CLOS` | conversation over |
-| `BYE0` | hang up | | |
+| `BYE0` | hang up | `HUSH` | stop playing now (echo-cancelling speakers only) |
 
 Connections are accepted only from `allowed_networks` (private ranges by default), then only from
 speaker ids Hermes allows (`SUPERNOVA_SATELLITE_ALLOWED_USERS` or `..._ALLOW_ALL_USERS`). Each
@@ -373,7 +376,8 @@ speaker is a Hermes chat whose id is the speaker's id.
    goes to Hermes like any chat message (see below). Hermes runs the agent with the voice profile's model, tools and memory.
 5. **Speaking.** As the model writes, each finished sentence is synthesised (Piper) and streamed to
    the speaker as `TTS0`. Model reasoning is stripped from anything spoken. While a tool runs, a cue
-   fills the silence. If you talk over it (`INT0`), queued speech is dropped and the turn interrupted.
+   fills the silence. You can cut in (see "Barge-in" below): queued speech is dropped and the turn
+   interrupted.
 6. **Next turn or hang-up.** After the reply the speaker listens again. The agent ends the call with
    `end_conversation`, which closes the speaker (`CLOS`) after the last sentence. It can't hang up
    straight after asking a question. Small models don't always make the call, so the plugin also
@@ -382,6 +386,32 @@ speaker is a Hermes chat whose id is the speaker's id.
      `[Call ended]`, `*hangs up*`), which is never spoken;
    - your message only closed the conversation ("thanks, that's all", "no that's okay, goodbye")
      and the reply doesn't ask you anything. "Thanks, and what about tomorrow?" doesn't count.
+
+### Barge-in
+
+Every speaker can interrupt a reply with a button or its own detection, by sending `INT0`.
+
+A speaker with **echo cancellation** can also be interrupted just by talking over it. Its mic hears
+the room rather than its own playback, so it's safe to keep listening while it talks. It says so
+when it connects:
+
+```json
+{"id": "kitchen", "name": "Kitchen", "features": {"echo_cancelling": true}}
+```
+
+and then keeps streaming mic audio while it's thinking and speaking. Once it has started speaking,
+the plugin listens to that audio with the same Silero VAD, but stricter: every 100 ms frame for
+`barge_min_s` (0.3 s) must be at least `barge_threshold` (0.8) likely to be speech, so a cough, a
+clatter or leftover echo doesn't count. When someone does talk over it:
+
+1. the plugin sends `HUSH`, and the speaker stops playing and drops anything it already has;
+2. the turn is cancelled in Hermes, and the model is told next turn that it was cut off;
+3. what the person is saying, from a second before they started, becomes the next utterance, so
+   they don't have to repeat themselves. The speaker's `RDY0`/`MIC1` in between doesn't cut it off.
+
+`voice_barge_in` is `true` for every speaker that reports echo cancellation, `false` for none, or a
+list of speaker ids (`"kitchen,lounge"`) to allow only those. Speakers that don't report it never
+get `HUSH` and work as before.
 
 ### The time on every message
 

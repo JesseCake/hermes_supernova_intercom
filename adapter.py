@@ -91,6 +91,22 @@ def _float(extra, key, env, default):
         return float(default)
 
 
+def _voice_barge_in(value):
+    """True (every speaker that reports echo cancellation), False, or a tuple of speaker ids."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        word = value.strip().lower()
+        if word in ("", "true", "yes", "on", "1", "all"):
+            return True
+        if word in ("false", "no", "off", "0", "none"):
+            return False
+        value = value.split(",")
+    if isinstance(value, (list, tuple)):
+        return tuple(str(v).strip() for v in value if str(v).strip())
+    return bool(value)
+
+
 def settings_from_config(config) -> tuple[ServerSettings, float]:
     extra = getattr(config, "extra", None) or {}
     networks = extra_or_secret(extra, "allowed_networks", "SUPERNOVA_SATELLITE_ALLOWED_NETWORKS",
@@ -118,6 +134,10 @@ def settings_from_config(config) -> tuple[ServerSettings, float]:
         shared_token=str(extra_or_secret(extra, "token", "SUPERNOVA_SATELLITE_TOKEN", "")),
         vad_engine=str(extra_or_secret(extra, "vad_engine", "SUPERNOVA_SATELLITE_VAD_ENGINE", "silero")),
         vad_model_path=str(extra_or_secret(extra, "vad_model_path", "SUPERNOVA_SATELLITE_VAD_MODEL", "")),
+        voice_barge_in=_voice_barge_in(extra_or_secret(extra, "voice_barge_in",
+                                                       "SUPERNOVA_SATELLITE_VOICE_BARGE_IN", True)),
+        barge_threshold=_float(extra, "barge_threshold", "SUPERNOVA_SATELLITE_BARGE_THRESHOLD", 0.8),
+        barge_min_s=_float(extra, "barge_min_s", "SUPERNOVA_SATELLITE_BARGE_MIN_S", 0.3),
     )
     turn_timeout = _float(extra, "turn_timeout_s", "SUPERNOVA_SATELLITE_TURN_TIMEOUT_S", 180.0)
     return settings, turn_timeout

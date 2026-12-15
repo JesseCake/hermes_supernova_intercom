@@ -72,6 +72,15 @@ class Endpointer:
         self._frames.append(audio)
         self._samples += len(audio)
 
+    def begin(self, audio: np.ndarray) -> None:
+        """Start an utterance with ``audio`` already in it (the words that cut into a reply), keeping
+        the VAD's state, since the stream carries straight on."""
+        self._pending = np.zeros(0, np.float32)
+        self._lookback = np.zeros(0, np.float32)
+        self._frames, self._samples, self._silence = [], 0, 0
+        self.recording = True
+        self._append(audio.astype(np.float32, copy=False))
+
     def finish(self) -> Optional[np.ndarray]:
         """End the utterance now (silence timeout or a STOP frame). None if it was too short."""
         if not self.recording:
@@ -79,3 +88,47 @@ class Endpointer:
         audio = np.concatenate(self._frames) if self._frames else np.zeros(0, np.float32)
         self.reset()
         return audio if audio.size >= MIN_UTTERANCE_S * SAMPLE_RATE else None
+
+
+class BargeDetector:
+    """Listens to the mic while the speaker is talking, for someone talking over it.
+
+    Only for speakers with echo cancellation, whose mic hears the room rather than their own
+    playback. Stricter than the endpointer: ``min_s`` of unbroken speech, each 100 ms frame at or
+    above ``threshold``, so a cough, a clatter or leftover echo doesn't stop the reply. Shares the
+    endpointer's VAD, which sits idle during a turn.
+    """
+
+    def __init__(self, vad: Callable[[np.ndarray], float], threshold: float = 0.8, min_s: float = 0.3):
+        self.vad, self.threshold = vad, threshold
+        self.min_frames = max(1, round(min_s * SAMPLE_RATE / VAD_FRAME_SAMPLES))
+        self.reset()
+
+    def reset(self) -> None:
+        self._pending = np.zeros(0, np.float32)
+        self._lookback = np.zeros(0, np.float32)
+        self._run = 0
+        reset = getattr(self.vad, "reset", None)
+        if callable(reset):
+            reset()
+
+    def feed(self, chunk: np.ndarray) -> Optional[np.ndarray]:
+        """Feed float32 mono 16 kHz audio. Once someone is talking over the reply, returns the audio
+        so far (up to a second before they started, plus the speech), to begin their next turn; the
+        rest of ``chunk`` is then in ``take_rest()``."""
+        self._pending = np.concatenate((self._pending, chunk.astype(np.float32, copy=False)))
+        while len(self._pending) >= VAD_FRAME_SAMPLES:
+            frame = self._pending[:VAD_FRAME_SAMPLES]
+            self._pending = self._pending[VAD_FRAME_SAMPLES:]
+            self._run = self._run + 1 if self.vad(frame) >= self.threshold else 0
+            keep = int(LOOKBACK_S * SAMPLE_RATE) + self._run * VAD_FRAME_SAMPLES
+            self._lookback = np.concatenate((self._lookback, frame))[-keep:]
+            if self._run >= self.min_frames:
+                heard, self._lookback, self._run = self._lookback, np.zeros(0, np.float32), 0
+                return heard
+        return None
+
+    def take_rest(self) -> np.ndarray:
+        """Audio fed after the barge-in was heard, for the endpointer to carry on with."""
+        rest, self._pending = self._pending, np.zeros(0, np.float32)
+        return rest

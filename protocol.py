@@ -6,7 +6,8 @@ ASCII tag, a little-endian uint32 payload length, then the payload. Audio both w
 int16 mono PCM at 16 kHz.
 
 Satellite -> server: HELO WAKE OPEN MIC1 AUD0 INT0 BYE0 STOP
-Server -> satellite: CALL TTS0 BEEP THNK RDY0 CLOS
+Server -> satellite: CALL TTS0 BEEP THNK RDY0 CLOS, and HUSH to speakers whose HELO lists the
+``echo_cancelling`` feature
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 FRAME_HDR = struct.Struct("<4sI")
 SAMPLE_RATE = 16000
@@ -29,6 +30,9 @@ HELO, WAKE, OPEN, MIC1, AUD0, INT0, BYE0, STOP = (
     b"HELO", b"WAKE", b"OPEN", b"MIC1", b"AUD0", b"INT0", b"BYE0", b"STOP")
 # Server -> satellite
 CALL, TTS0, BEEP, THNK, RDY0, CLOS = b"CALL", b"TTS0", b"BEEP", b"THNK", b"RDY0", b"CLOS"
+# Stop playing now, dropping anything already received (someone talked over the reply). Sent only
+# to speakers that report ``echo_cancelling``, so older firmware never sees it.
+HUSH = b"HUSH"
 
 # Supernova sends TTS0 in 8192-sample chunks.
 TTS_CHUNK_BYTES = 8192 * SAMPLE_WIDTH
@@ -60,11 +64,13 @@ class Hello:
     endpoint_id: str
     name: str
     token: str = ""
+    features: dict = field(default_factory=dict)
 
 
 def parse_helo(payload: bytes) -> Hello:
     """HELO is JSON ``{"id", "name"}`` from current clients; older ones send a bare id string.
-    An optional ``token`` key is accepted for setups that turn on a shared secret."""
+    An optional ``token`` key is accepted for setups that turn on a shared secret, and an optional
+    ``features`` object says what the speaker's hardware can do, e.g. ``{"echo_cancelling": true}``."""
     text = payload.decode("utf-8", errors="replace").strip()
     try:
         data = json.loads(text)
@@ -72,7 +78,9 @@ def parse_helo(payload: bytes) -> Hello:
         data = None
     if isinstance(data, dict):
         endpoint_id = str(data.get("id") or "unknown").strip() or "unknown"
-        return Hello(endpoint_id, str(data.get("name") or endpoint_id), str(data.get("token") or ""))
+        features = data.get("features")
+        return Hello(endpoint_id, str(data.get("name") or endpoint_id), str(data.get("token") or ""),
+                     dict(features) if isinstance(features, dict) else {})
     return Hello(text or "unknown", text or "unknown")
 
 
