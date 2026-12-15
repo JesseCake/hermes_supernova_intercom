@@ -243,6 +243,7 @@ platforms:
         greeting: "Hello."
         silence_s: 1.0                  # people pause longer on the phone
         echo_cancelling: true           # talking over a reply interrupts it
+        speech_gain_db: -9              # the agent's voice on the line; 0 = as loud as Piper makes it
         answer_unknown: false           # answer numbers that aren't a line (as the first line)
         ring_timeout_s: 30              # an announcement nobody answers is dropped (and logged)
         transfer_digit: "0"             # press 0 to leave the agent for the dialplan ("" = off)

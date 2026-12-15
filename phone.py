@@ -71,6 +71,10 @@ class PhoneSettings:
     greeting: str = "Hello."
     silence_s: float = 1.0  # people pause longer on the phone than at a speaker
     echo_cancelling: bool = True  # talking over a reply interrupts it
+    # The agent's voice on the line. Piper's speech peaks at full scale, about 10 dB hotter than a
+    # caller's; -9 dB brings it to an ordinary phone level, so the earpiece isn't loud and less of it
+    # echoes back into the mouthpiece to set off a barge-in.
+    speech_gain_db: float = -9.0
     lines: tuple = ()  # Line
     answer_unknown: bool = False  # answer numbers that aren't a line, as the first line
     ring_timeout_s: int = 30
@@ -129,6 +133,7 @@ def settings_from_extra(extra: dict, secret=None) -> PhoneSettings:
         greeting=str(cfg.get("greeting", defaults.greeting)),
         silence_s=_num("silence_s", defaults.silence_s),
         echo_cancelling=_truthy(cfg.get("echo_cancelling"), True),
+        speech_gain_db=_num("speech_gain_db", defaults.speech_gain_db),
         lines=tuple(lines),
         answer_unknown=_truthy(cfg.get("answer_unknown"), False),
         ring_timeout_s=_num("ring_timeout_s", defaults.ring_timeout_s, int),
@@ -174,6 +179,14 @@ _ULAW_DECODE = _ulaw_table()
 
 def ulaw_decode(data: bytes) -> np.ndarray:
     return _ULAW_DECODE[np.frombuffer(data, np.uint8)]
+
+
+def apply_gain(samples: np.ndarray, gain_db: float) -> np.ndarray:
+    """int16 samples made louder or quieter by *gain_db* (clipped, never wrapped)."""
+    if not gain_db:
+        return samples
+    scaled = samples.astype(np.float32) * (10 ** (gain_db / 20))
+    return np.clip(np.round(scaled), -32768, 32767).astype(np.int16)
 
 
 def ulaw_encode(samples: np.ndarray) -> bytes:
@@ -655,7 +668,8 @@ class PhoneGateway:
                 del line.out[:PACKET_BYTES]
                 chunk += b"\0" * (PACKET_BYTES - len(chunk))
                 if call.remote is not None and call.transport is not None:
-                    wire = ulaw_encode(call.downsample.process(np.frombuffer(chunk, "<i2")))
+                    pcm = call.downsample.process(np.frombuffer(chunk, "<i2"))
+                    wire = ulaw_encode(apply_gain(pcm, self.settings.speech_gain_db))
                     call.transport.sendto(call.rtp.packet(PT_ULAW, wire), call.remote)
             elif line.want_mic:
                 line.want_mic = False

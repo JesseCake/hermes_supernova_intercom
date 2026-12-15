@@ -422,3 +422,17 @@ def test_stopping_during_a_hang_up_still_releases_the_call_audio():
         await srv.stop()
         await ast.stop()
     asyncio.run(run())
+
+
+def test_speech_gain_quietens_without_wrapping():
+    loud = np.array([32767, -32768, 1000, 0], np.int16)
+    quiet = phone.apply_gain(loud, -9.0)
+    assert quiet.dtype == np.int16
+    assert abs(int(quiet[0]) - round(32767 * 10 ** (-9 / 20))) <= 1 and quiet[1] < 0 and quiet[3] == 0
+    assert phone.apply_gain(loud, 0.0) is loud
+    assert phone.apply_gain(np.array([30000], np.int16), 6.0)[0] == 32767  # clipped, not wrapped
+
+
+def test_speech_gain_setting():
+    assert phone.settings_from_extra({"phone": {"enabled": True}}).speech_gain_db == -9.0
+    assert phone.settings_from_extra({"phone": {"speech_gain_db": -3}}).speech_gain_db == -3.0
