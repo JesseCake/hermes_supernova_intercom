@@ -11,7 +11,7 @@ Enable it for the voice agent only:
     tts:
       provider: piper          # your voice, as before
       streaming:
-        provider: satellite_sentences
+        provider: intercom_sentences
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from agent.tts_provider import TTSProvider
 from .audio import decode_file_to_pcm
 from .protocol import SAMPLE_RATE
 
-PROVIDER_NAME = "satellite_sentences"
+PROVIDER_NAME = "intercom_sentences"
 
 
 def synthesize_to_pcm(text: str) -> bytes:
@@ -40,7 +40,7 @@ def synthesize_to_pcm(text: str) -> bytes:
         return b""  # a sentence that was only reasoning: say nothing
     if _get_provider(_load_tts_config()).lower().strip() == PROVIDER_NAME:
         raise RuntimeError(f"tts.provider must be a real voice; set {PROVIDER_NAME} under tts.streaming.provider")
-    fd, path = tempfile.mkstemp(prefix="satellite-tts-", suffix=".wav")
+    fd, path = tempfile.mkstemp(prefix="intercom-tts-", suffix=".wav")
     os.close(fd)
     produced: list[str] = []
     try:
@@ -67,7 +67,7 @@ class SentencePCMProvider(TTSProvider):
 
     @property
     def display_name(self) -> str:
-        return "Satellite sentence streaming"
+        return "Intercom sentence streaming"
 
     def synthesize(self, text: str, output_path: str, *, voice: Optional[str] = None,
                    model: Optional[str] = None, speed: Optional[float] = None,

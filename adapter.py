@@ -1,6 +1,6 @@
-"""Hermes platform adapter for Supernova voice satellites.
+"""Hermes platform adapter for the Supernova intercom: speakers and phone lines.
 
-Each satellite is a chat: ``chat_id`` = its HELO ``id``. Every wake starts a new conversation
+Each endpoint is a chat: ``chat_id`` = a speaker's HELO ``id``, or a phone line's id. Every wake starts a new conversation
 (a ``thread_id`` per wake), so each wake word is a fresh Hermes session, as it was in Supernova.
 A spoken turn reaches Hermes as a ``VOICE`` message; the reply comes back as speech through
 Hermes' auto-TTS: streamed sentence by sentence when a streaming TTS provider is configured
@@ -27,15 +27,15 @@ from gateway.platforms._shared import coerce_port, extra_or_secret
 from gateway.platforms.base import AudioFormat, BasePlatformAdapter, SendResult, StreamingTTSHandle
 from gateway.platforms.event import MessageEvent, MessageType
 
-from . import tools as satellite_tools
+from . import tools as intercom_tools
 from .audio import StreamResampler, decode_file_to_pcm, float_to_pcm
 from .protocol import SAMPLE_RATE
 from .spoken import INTERRUPT_TAG, spoken_text, time_tag
-from .server import Endpoint, SatelliteServer, ServerSettings, parse_networks
+from .server import Endpoint, IntercomServer, ServerSettings, parse_networks
 
 logger = logging.getLogger(__name__)
 
-PLATFORM_NAME = satellite_tools.PLATFORM
+PLATFORM_NAME = intercom_tools.PLATFORM
 DEFAULT_NETWORKS = "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7,fe80::/10"
 
 PLATFORM_HINT = (
@@ -131,41 +131,41 @@ def phone_settings(config):
 
 def settings_from_config(config) -> tuple[ServerSettings, float]:
     extra = getattr(config, "extra", None) or {}
-    networks = extra_or_secret(extra, "allowed_networks", "SUPERNOVA_SATELLITE_ALLOWED_NETWORKS",
+    networks = extra_or_secret(extra, "allowed_networks", "SUPERNOVA_INTERCOM_ALLOWED_NETWORKS",
                                DEFAULT_NETWORKS)
     if isinstance(networks, str):
         networks = [n for n in networks.split(",") if n.strip()]
     if any(str(n).strip() in ("*", "any", "0.0.0.0/0") for n in networks):
         networks = []
     settings = ServerSettings(
-        host=str(extra_or_secret(extra, "host", "SUPERNOVA_SATELLITE_HOST", "0.0.0.0")),
-        port=coerce_port(extra_or_secret(extra, "port", "SUPERNOVA_SATELLITE_PORT", 10400), 10400),
-        greeting=str(extra_or_secret(extra, "greeting", "SUPERNOVA_SATELLITE_GREETING", "I'm here")),
-        vad_threshold=_float(extra, "vad_threshold", "SUPERNOVA_SATELLITE_VAD_THRESHOLD", 0.5),
-        silence_s=_float(extra, "silence_s", "SUPERNOVA_SATELLITE_SILENCE_S", 0.7),
-        max_utterance_s=_float(extra, "max_utterance_s", "SUPERNOVA_SATELLITE_MAX_UTTERANCE_S", 30.0),
-        idle_timeout_s=_float(extra, "idle_timeout_s", "SUPERNOVA_SATELLITE_IDLE_TIMEOUT_S", 30.0),
-        slow_notice_s=_float(extra, "slow_notice_s", "SUPERNOVA_SATELLITE_SLOW_NOTICE_S", 6.0),
-        slow_notice=str(extra_or_secret(extra, "slow_notice", "SUPERNOVA_SATELLITE_SLOW_NOTICE", "Just a moment.")),
-        keepalive_s=_float(extra, "keepalive_s", "SUPERNOVA_SATELLITE_KEEPALIVE_S", 40.0),
-        keepalive_notice=str(extra_or_secret(extra, "keepalive_notice", "SUPERNOVA_SATELLITE_KEEPALIVE_NOTICE",
+        host=str(extra_or_secret(extra, "host", "SUPERNOVA_INTERCOM_HOST", "0.0.0.0")),
+        port=coerce_port(extra_or_secret(extra, "port", "SUPERNOVA_INTERCOM_PORT", 10400), 10400),
+        greeting=str(extra_or_secret(extra, "greeting", "SUPERNOVA_INTERCOM_GREETING", "I'm here")),
+        vad_threshold=_float(extra, "vad_threshold", "SUPERNOVA_INTERCOM_VAD_THRESHOLD", 0.5),
+        silence_s=_float(extra, "silence_s", "SUPERNOVA_INTERCOM_SILENCE_S", 0.7),
+        max_utterance_s=_float(extra, "max_utterance_s", "SUPERNOVA_INTERCOM_MAX_UTTERANCE_S", 30.0),
+        idle_timeout_s=_float(extra, "idle_timeout_s", "SUPERNOVA_INTERCOM_IDLE_TIMEOUT_S", 30.0),
+        slow_notice_s=_float(extra, "slow_notice_s", "SUPERNOVA_INTERCOM_SLOW_NOTICE_S", 6.0),
+        slow_notice=str(extra_or_secret(extra, "slow_notice", "SUPERNOVA_INTERCOM_SLOW_NOTICE", "Just a moment.")),
+        keepalive_s=_float(extra, "keepalive_s", "SUPERNOVA_INTERCOM_KEEPALIVE_S", 40.0),
+        keepalive_notice=str(extra_or_secret(extra, "keepalive_notice", "SUPERNOVA_INTERCOM_KEEPALIVE_NOTICE",
                                              "Still working on it.")),
-        close_phrase=str(extra_or_secret(extra, "close_phrase", "SUPERNOVA_SATELLITE_CLOSE_PHRASE",
+        close_phrase=str(extra_or_secret(extra, "close_phrase", "SUPERNOVA_INTERCOM_CLOSE_PHRASE",
                                          "finish conversation")).lower().strip(),
         allowed_networks=parse_networks(networks),
-        shared_token=str(extra_or_secret(extra, "token", "SUPERNOVA_SATELLITE_TOKEN", "")),
-        vad_engine=str(extra_or_secret(extra, "vad_engine", "SUPERNOVA_SATELLITE_VAD_ENGINE", "silero")),
-        vad_model_path=str(extra_or_secret(extra, "vad_model_path", "SUPERNOVA_SATELLITE_VAD_MODEL", "")),
+        shared_token=str(extra_or_secret(extra, "token", "SUPERNOVA_INTERCOM_TOKEN", "")),
+        vad_engine=str(extra_or_secret(extra, "vad_engine", "SUPERNOVA_INTERCOM_VAD_ENGINE", "silero")),
+        vad_model_path=str(extra_or_secret(extra, "vad_model_path", "SUPERNOVA_INTERCOM_VAD_MODEL", "")),
         voice_barge_in=_voice_barge_in(extra_or_secret(extra, "voice_barge_in",
-                                                       "SUPERNOVA_SATELLITE_VOICE_BARGE_IN", True)),
-        barge_threshold=_float(extra, "barge_threshold", "SUPERNOVA_SATELLITE_BARGE_THRESHOLD", 0.8),
-        barge_min_s=_float(extra, "barge_min_s", "SUPERNOVA_SATELLITE_BARGE_MIN_S", 0.3),
+                                                       "SUPERNOVA_INTERCOM_VOICE_BARGE_IN", True)),
+        barge_threshold=_float(extra, "barge_threshold", "SUPERNOVA_INTERCOM_BARGE_THRESHOLD", 0.8),
+        barge_min_s=_float(extra, "barge_min_s", "SUPERNOVA_INTERCOM_BARGE_MIN_S", 0.3),
     )
-    turn_timeout = _float(extra, "turn_timeout_s", "SUPERNOVA_SATELLITE_TURN_TIMEOUT_S", 180.0)
+    turn_timeout = _float(extra, "turn_timeout_s", "SUPERNOVA_INTERCOM_TURN_TIMEOUT_S", 180.0)
     return settings, turn_timeout
 
 
-class _SatelliteStream(StreamingTTSHandle):
+class _IntercomStream(StreamingTTSHandle):
     def __init__(self, chat_id: str, audio_format: AudioFormat, turn_token: Optional[str]):
         super().__init__(chat_id=chat_id, audio_format=audio_format)
         self.turn_token = turn_token
@@ -173,15 +173,15 @@ class _SatelliteStream(StreamingTTSHandle):
                                          audio_format.channels, audio_format.sample_width)
 
 
-class SupernovaSatelliteAdapter(BasePlatformAdapter):
-    """Runs the satellite TCP server inside the Hermes gateway."""
+class SupernovaIntercomAdapter(BasePlatformAdapter):
+    """Runs the speaker TCP server inside the Hermes gateway."""
 
     def __init__(self, config, **kwargs):
         super().__init__(config=config, platform=Platform(PLATFORM_NAME))
         self.settings, self.turn_timeout_s = settings_from_config(config)
-        self.server = SatelliteServer(self, self.settings)
+        self.server = IntercomServer(self, self.settings)
         extra = getattr(config, "extra", None) or {}
-        self.speakers_enabled = _enabled(extra_or_secret(extra, "speakers", "SUPERNOVA_SATELLITE_SPEAKERS", True))
+        self.speakers_enabled = _enabled(extra_or_secret(extra, "speakers", "SUPERNOVA_INTERCOM_SPEAKERS", True))
         self.phone_settings = phone_settings(config)
         self.phone = None  # phone.PhoneGateway when phone lines are on
         self._locked = False
@@ -194,24 +194,24 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
         self._session_keys: dict[str, str] = {}  # endpoint_id -> Hermes session key of its live turn
         self._watchdogs: dict[str, asyncio.Task] = {}
         self._phrase_cache: dict[str, bytes] = {}
-        satellite_tools.ADAPTERS.add(self)
+        intercom_tools.ADAPTERS.add(self)
 
     @property
     def name(self) -> str:
-        return "Supernova satellites"
+        return "Supernova intercom"
 
     # ── lifecycle ────────────────────────────────────────────────────────────
 
     async def connect(self, *, is_reconnect: bool = False) -> bool:
         if self.speakers_enabled:
             if not self._acquire_platform_lock(PLATFORM_NAME, f"{self.settings.host}:{self.settings.port}",
-                                               f"satellite port {self.settings.port}"):
+                                               f"speaker port {self.settings.port}"):
                 return False
             self._locked = True
             try:
                 await self.server.start()
             except OSError as exc:
-                logger.error("Supernova satellites: cannot listen on %s:%s: %s",
+                logger.error("Supernova intercom: cannot listen on %s:%s: %s",
                              self.settings.host, self.settings.port, exc)
                 with contextlib.suppress(Exception):
                     self._release_platform_lock()
@@ -219,7 +219,7 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
                 self._set_fatal_error("bind_failed", str(exc), retryable=True)
                 return False
         else:
-            logger.info("Supernova satellites: speakers are off (no satellite port is open)")
+            logger.info("Supernova intercom: speakers are off (no speaker port is open)")
         self._loop = asyncio.get_running_loop()
         self.server.voice = self._make_voice()
         self._start_parakeet()
@@ -230,16 +230,16 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
             self.phone = PhoneGateway(self.server, self.phone_settings)
             await self.phone.start()
         elif not self.speakers_enabled:
-            logger.warning("Supernova satellites: both speakers and phone lines are off")
+            logger.warning("Supernova intercom: both speakers and phone lines are off")
         self._mark_connected()
         self._wire_plugin_handlers(None)
         self._warm_greeting()
         return True
 
     def _make_voice(self):
-        """Voice ID (``platforms.supernova_satellite.extra.voice_id``), or None when it's switched
+        """Voice ID (``platforms.supernova_intercom.extra.voice_id``), or None when it's switched
         off or its package isn't installed. Resolved here, inside the profile's scope, so the
-        voiceprints live in this profile's home: the same place ``<profile> satellite enroll`` uses."""
+        voiceprints live in this profile's home: the same place ``<profile> intercom enroll`` uses."""
         extra = getattr(self.config, "extra", None) or {}
         cfg = extra.get("voice_id")
         cfg = cfg if isinstance(cfg, dict) else {"enabled": cfg} if isinstance(cfg, bool) else {}
@@ -248,30 +248,30 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
         try:
             import sherpa_onnx  # noqa: F401
         except ImportError:
-            logger.warning("Supernova satellites: voice ID is off (the sherpa-onnx package isn't installed)")
+            logger.warning("Supernova intercom: voice ID is off (the sherpa-onnx package isn't installed)")
             return None
         from hermes_constants import get_hermes_home
 
         from . import voiceid
         try:
             service = voiceid.VoiceService(
-                get_hermes_home() / "supernova_satellite",
+                get_hermes_home() / "supernova_intercom",
                 model_path=cfg.get("model_path") or None,
                 threshold=float(cfg.get("threshold", voiceid.DEFAULT_THRESHOLD)),
                 margin=float(cfg.get("margin", voiceid.DEFAULT_MARGIN)),
                 enrol_target_s=float(cfg.get("enrol_seconds", voiceid.ENROL_TARGET_S)))
         except Exception:
-            logger.warning("Supernova satellites: voice ID could not start", exc_info=True)
+            logger.warning("Supernova intercom: voice ID could not start", exc_info=True)
             return None
         people = service.voice.people()
-        logger.info("Supernova satellites: voice ID on, %s (%s)",
+        logger.info("Supernova intercom: voice ID on, %s (%s)",
                     ", ".join(p.name for p in people) or "nobody enrolled yet", service.base)
 
         def _warm():
             try:
                 service.warm()
             except Exception:
-                logger.warning("Supernova satellites: voice ID model failed to load", exc_info=True)
+                logger.warning("Supernova intercom: voice ID model failed to load", exc_info=True)
         asyncio.get_running_loop().run_in_executor(None, _warm)
         return service
 
@@ -279,13 +279,13 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
         """Load Parakeet (downloading it the first time) in the background. Until it's ready, or if it
         can't load, the speakers use Hermes' Whisper, so a missing model never stops them."""
         if self.stt.engine != "parakeet":
-            logger.info("Supernova satellites: speech-to-text is Hermes' Whisper%s",
+            logger.info("Supernova intercom: speech-to-text is Hermes' Whisper%s",
                         f" (listening for {', '.join(self.stt.words)})" if self.stt.words else "")
             return
         try:
             import sherpa_onnx  # noqa: F401
         except ImportError:
-            logger.warning("Supernova satellites: Parakeet needs the sherpa-onnx package; using Whisper")
+            logger.warning("Supernova intercom: Parakeet needs the sherpa-onnx package; using Whisper")
             return
         from .stt import Parakeet
         engine = Parakeet(self.stt)
@@ -295,7 +295,7 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
                 engine.load()
                 self._parakeet = engine
             except Exception:
-                logger.warning("Supernova satellites: Parakeet could not load; using Whisper", exc_info=True)
+                logger.warning("Supernova intercom: Parakeet could not load; using Whisper", exc_info=True)
         asyncio.get_running_loop().run_in_executor(None, _load)
 
     async def disconnect(self) -> None:
@@ -323,7 +323,7 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
                     await self._synthesize_cached(phrase)
         asyncio.get_running_loop().create_task(_warm())
 
-    # ── speech in / out (SatelliteHooks) ─────────────────────────────────────
+    # ── speech in / out (IntercomHooks) ─────────────────────────────────────
 
     async def _synthesize_cached(self, text: str) -> bytes:
         if text not in self._phrase_cache:
@@ -343,7 +343,7 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
             try:
                 return await asyncio.to_thread(parakeet.transcribe, audio)
             except Exception:
-                logger.warning("Supernova satellites: Parakeet failed on this utterance; trying Whisper",
+                logger.warning("Supernova intercom: Parakeet failed on this utterance; trying Whisper",
                                exc_info=True)
         return await self._transcribe_whisper(audio)
 
@@ -352,7 +352,7 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
 
         from .stt import clear_whisper_prompt, set_whisper_prompt, whisper_prompt
 
-        fd, path = tempfile.mkstemp(prefix="satellite-utt-", suffix=".wav")
+        fd, path = tempfile.mkstemp(prefix="intercom-utt-", suffix=".wav")
         os.close(fd)
         try:
             with wave.open(path, "wb") as wf:
@@ -367,7 +367,7 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
             with contextlib.suppress(OSError):
                 os.unlink(path)
         if not result.get("success"):
-            logger.warning("Supernova satellites: transcription failed: %s", result.get("error"))
+            logger.warning("Supernova intercom: transcription failed: %s", result.get("error"))
             return ""
         return str(result.get("transcript") or "")
 
@@ -403,8 +403,8 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
         from gateway.platforms.helpers import sender_may_see_activity
         if not sender_may_see_activity(self, event):
             # The gateway would drop it without finishing the turn; tell the person instead of hanging.
-            logger.warning("Supernova satellites: %s is not an allowed user (set "
-                           "SUPERNOVA_SATELLITE_ALLOWED_USERS or SUPERNOVA_SATELLITE_ALLOW_ALL_USERS)",
+            logger.warning("Supernova intercom: %s is not an allowed user (set "
+                           "SUPERNOVA_INTERCOM_ALLOWED_USERS or SUPERNOVA_INTERCOM_ALLOW_ALL_USERS)",
                            ep.endpoint_id)
             await self.server.speak(ep, "This speaker isn't allowed to talk to me yet.")
             ep.end_requested = True
@@ -445,7 +445,7 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
         async def _watch():
             await asyncio.sleep(self.turn_timeout_s)
             if ep.turn_token == turn_token:
-                logger.warning("Supernova satellites: turn on %s timed out", ep.endpoint_id)
+                logger.warning("Supernova intercom: turn on %s timed out", ep.endpoint_id)
                 self.server.drop_queued_speech(ep)
                 await self.server.speak(ep, "Sorry, that took too long.", is_reply=False)
                 ep.turn_interrupted = True  # whatever the agent says later is dropped
@@ -470,7 +470,7 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
 
     def tool_cue(self, chat_id: str, tool_name: str) -> bool:
         """``on_tool_start`` (any thread): say this tool's short cue once per turn. True if this
-        adapter owns the satellite."""
+        adapter owns the speaker."""
         ep = self.server.get(chat_id)
         if ep is None or self._loop is None:
             return False
@@ -580,7 +580,7 @@ class SupernovaSatelliteAdapter(BasePlatformAdapter):
         ep = self.server.get(chat_id)
         if ep is None or not ep.session_active:
             return None
-        return _SatelliteStream(chat_id, audio_format, ep.turn_token)
+        return _IntercomStream(chat_id, audio_format, ep.turn_token)
 
     async def write_streaming_tts(self, handle: StreamingTTSHandle, chunk: bytes) -> None:
         if handle.aborted:

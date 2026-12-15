@@ -1,4 +1,4 @@
-"""Who is speaking: voiceprints recorded through the satellites, matched with a speaker-embedding model.
+"""Who is speaking: voiceprints recorded through the speakers, matched with a speaker-embedding model.
 
 Knows nothing about Hermes: give it a directory and it keeps one JSON file per person there.
 
@@ -14,7 +14,7 @@ How a match is made:
     clear match on a longer utterance.
 
 The model runs on CPU through sherpa-onnx, which is downloaded (once, checksum-verified) into
-``~/.cache/hermes-supernova-satellite/`` like the Silero VAD model.
+``~/.cache/hermes-supernova-intercom/`` like the Silero VAD model.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16000
-CACHE_DIR = Path("~/.cache/hermes-supernova-satellite").expanduser()
+CACHE_DIR = Path("~/.cache/hermes-supernova-intercom").expanduser()
 _RELEASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
 
 
@@ -53,15 +53,15 @@ class ModelSpec:
         return _RELEASE + self.file
 
 
-# Chosen by scripts/eval_voiceid.py on real satellite recordings (see README, "Voice ID").
+# Chosen by scripts/eval_voiceid.py on real speaker recordings (see README, "Voice ID").
 MODELS = {
     "campplus": ModelSpec("3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
                           "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5"),
 }
 DEFAULT_MODEL = "campplus"
 
-# Tunable through platforms.supernova_satellite.extra.voice_id; defaults from scripts/eval_voiceid.py on
-# two people recorded through three satellites: 97% of 0.8-3 s clips identified, the rest left unknown,
+# Tunable through platforms.supernova_intercom.extra.voice_id; defaults from scripts/eval_voiceid.py on
+# two people recorded through three speakers: 97% of 0.8-3 s clips identified, the rest left unknown,
 # none given to the wrong person, no stranger accepted (strangers scored at most 0.29).
 DEFAULT_THRESHOLD = 0.35   # a person's score must reach this...
 DEFAULT_MARGIN = 0.08      # ...and beat the next person by this much
@@ -389,7 +389,7 @@ class VoiceID:
             return []
 
 
-# ── what the satellite server uses ─────────────────────────────────────────────
+# ── what the speaker server uses ─────────────────────────────────────────────
 
 
 @dataclass
@@ -400,9 +400,9 @@ class EnrolResult:
 
 
 class VoiceService:
-    """Voice ID plus the enrolment hand-off, for ``server.SatelliteServer(voice=...)``.
+    """Voice ID plus the enrolment hand-off, for ``server.IntercomServer(voice=...)``.
 
-    ``base`` is the profile's ``supernova_satellite`` folder: voiceprints in ``voices/``, enrolment
+    ``base`` is the profile's ``supernova_intercom`` folder: voiceprints in ``voices/``, enrolment
     requests in ``enrol/``.
     """
 

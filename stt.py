@@ -2,9 +2,9 @@
 
 Parakeet TDT 110M transcribes a short command in about 0.1 s on a Jetson Orin NX CPU, where Whisper
 base.en takes about 1.1 s (Whisper always encodes a 30 s window; Parakeet only what was said). On
-real satellite recordings the two were about as accurate (see README, "Speech-to-text").
+real speaker recordings the two were about as accurate (see README, "Speech-to-text").
 
-Configured under ``platforms.supernova_satellite.extra.stt``::
+Configured under ``platforms.supernova_intercom.extra.stt``::
 
     stt:
       engine: parakeet          # or whisper (Hermes' stt.local settings)
@@ -14,8 +14,8 @@ Configured under ``platforms.supernova_satellite.extra.stt``::
 The words list biases Parakeet's beam search towards those spellings (its "hotwords"); for Whisper
 it becomes the transcription prompt. Boosts much above 2 make Parakeet hear the words everywhere.
 
-The model is downloaded on first use (or by ``satellite setup``) into
-``~/.cache/hermes-supernova-satellite/`` and checked against pinned checksums. Parakeet is
+The model is downloaded on first use (or by ``intercom setup``) into
+``~/.cache/hermes-supernova-intercom/`` and checked against pinned checksums. Parakeet is
 NVIDIA's, under CC-BY-4.0.
 """
 
@@ -38,7 +38,7 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16000
-CACHE_DIR = Path("~/.cache/hermes-supernova-satellite").expanduser()
+CACHE_DIR = Path("~/.cache/hermes-supernova-intercom").expanduser()
 
 ENGINES = ("parakeet", "whisper")
 DEFAULT_ENGINE = "parakeet"
@@ -72,7 +72,7 @@ class SttSettings:
 
 
 def settings_from_extra(extra: dict) -> SttSettings:
-    """``platforms.supernova_satellite.extra.stt``. Anything unusable falls back to the default,
+    """``platforms.supernova_intercom.extra.stt``. Anything unusable falls back to the default,
     with a warning, rather than stopping the speakers."""
     cfg = extra.get("stt") if isinstance(extra, dict) else None
     if isinstance(cfg, str):
@@ -81,7 +81,7 @@ def settings_from_extra(extra: dict) -> SttSettings:
         return SttSettings()
     engine = str(cfg.get("engine") or DEFAULT_ENGINE).strip().lower()
     if engine not in ENGINES:
-        logger.warning("Supernova satellites: unknown stt.engine %r (use %s); using %s",
+        logger.warning("Supernova intercom: unknown stt.engine %r (use %s); using %s",
                        engine, " or ".join(ENGINES), DEFAULT_ENGINE)
         engine = DEFAULT_ENGINE
     raw = cfg.get("words") or ()
@@ -233,7 +233,7 @@ class Parakeet:
                 encoder=str(d / "encoder.int8.onnx"), decoder=str(d / "decoder.int8.onnx"),
                 joiner=str(d / "joiner.int8.onnx"), tokens=str(d / "tokens.txt"),
                 model_type="nemo_transducer", num_threads=self.settings.threads, **kw)
-            logger.info("Supernova satellites: Parakeet speech-to-text ready%s",
+            logger.info("Supernova intercom: Parakeet speech-to-text ready%s",
                         f" (listening for {', '.join(self.settings.words)})" if hot else "")
 
     def transcribe(self, audio: np.ndarray) -> str:

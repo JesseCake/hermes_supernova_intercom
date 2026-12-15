@@ -1,15 +1,15 @@
-name: supernova-satellite
-label: Supernova satellites
+name: supernova-intercom
+label: Supernova intercom
 kind: platform
 version: 0.3.0
 description: >
-  Voice satellites (smart speakers) for Hermes. Runs the Supernova satellite TCP server
-  (port 10400) so the existing supernova_satellite_linux and M5 Atom Echo clients talk to
-  Hermes unchanged: wake word or button, local VAD and speech-to-text, spoken replies, barge-in,
-  hang-up, and announcements from cron or send_message. Phone lines through Asterisk (ARI) work the
-  same way: call the agent, or have it ring you with an announcement. Speech-to-text is NVIDIA Parakeet
+  A household intercom for Hermes: smart speakers around the house and phone lines, all talking to
+  the same voice agent. Speakers connect over TCP (port 10400; the Supernova speaker clients work
+  unchanged): wake word or button, spoken replies, talking over a reply to interrupt it, hang-up, and
+  announcements from cron or send_message. Phone lines through Asterisk (ARI) work the same way: call
+  the agent, or have it ring you with an announcement. Speech-to-text is NVIDIA Parakeet
   (fast on a CPU) or Hermes' Whisper, with a list of names to listen for. Voice ID recognises who is speaking
-  (enrol with `<profile> satellite enroll NAME`) and tells the agent and its memory.
+  (enrol with `<profile> intercom enroll NAME`) and tells the agent and its memory.
 author: Jesse
 provides_tools:
   - end_conversation
@@ -19,31 +19,31 @@ optional_env:
     description: "Password of the Asterisk ARI user (ari.conf), for phone lines"
     prompt: "Asterisk ARI password"
     password: true
-  - name: SUPERNOVA_SATELLITE_ENABLED
-    description: "Start the satellite server with the gateway (true/false)"
-    prompt: "Enable Supernova satellites?"
+  - name: SUPERNOVA_INTERCOM_ENABLED
+    description: "Start the speaker server with the gateway (true/false)"
+    prompt: "Enable Supernova intercom?"
     password: false
-  - name: SUPERNOVA_SATELLITE_PORT
-    description: "TCP port the satellites connect to (default 10400)"
-    prompt: "Satellite port"
+  - name: SUPERNOVA_INTERCOM_PORT
+    description: "TCP port the speakers connect to (default 10400)"
+    prompt: "Speaker port"
     password: false
-  - name: SUPERNOVA_SATELLITE_ALLOWED_USERS
-    description: "Comma-separated satellite ids (their HELO id) allowed to talk to the agent"
-    prompt: "Allowed satellite ids"
+  - name: SUPERNOVA_INTERCOM_ALLOWED_USERS
+    description: "Comma-separated speaker ids (their HELO id) allowed to talk to the agent"
+    prompt: "Allowed speaker ids"
     password: false
-  - name: SUPERNOVA_SATELLITE_ALLOW_ALL_USERS
-    description: "Let any satellite that can connect talk to the agent (true/false)"
-    prompt: "Allow all satellites?"
+  - name: SUPERNOVA_INTERCOM_ALLOW_ALL_USERS
+    description: "Let any speaker that can connect talk to the agent (true/false)"
+    prompt: "Allow all speakers?"
     password: false
-  - name: SUPERNOVA_SATELLITE_ALLOWED_NETWORKS
+  - name: SUPERNOVA_INTERCOM_ALLOWED_NETWORKS
     description: "Source networks allowed to connect (default: loopback and private LAN ranges; 'any' to allow all)"
     prompt: "Allowed networks (CIDR, comma-separated)"
     password: false
-  - name: SUPERNOVA_SATELLITE_TOKEN
-    description: "Optional shared secret satellites must send in HELO (current clients send none)"
+  - name: SUPERNOVA_INTERCOM_TOKEN
+    description: "Optional shared secret speakers must send in HELO (current clients send none)"
     prompt: "Shared token (optional)"
     password: true
-  - name: SUPERNOVA_SATELLITE_HOME_CHANNEL
-    description: "Satellite id that cron jobs with deliver=supernova_satellite announce on"
+  - name: SUPERNOVA_INTERCOM_HOME_CHANNEL
+    description: "Speaker id that cron jobs with deliver=supernova_intercom announce on"
     prompt: "Default speaker for announcements"
     password: false

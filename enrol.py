@@ -1,6 +1,6 @@
-"""Hand-off between ``hermes satellite enroll`` (its own process) and the gateway that owns the speakers.
+"""Hand-off between ``hermes intercom enroll`` (its own process) and the gateway that owns the speakers.
 
-Files in ``<profile home>/supernova_satellite/enrol/``, each written atomically:
+Files in ``<profile home>/supernova_intercom/enrol/``, each written atomically:
 
     request.json        the CLI asks: enrol NAME on the next wake (of SPEAKER, if given) before EXPIRES
     <id>.status.json    the gateway reports: waiting -> recording (seconds so far) -> done | failed
@@ -27,7 +27,7 @@ class EnrolRequest:
     id: str
     name: str
     person_id: str
-    speaker: str = ""      # satellite id or name; "" = whichever wakes first
+    speaker: str = ""      # speaker id or name; "" = whichever wakes first
     replace: bool = True   # False: add to an existing person's voiceprints
     expires: float = 0.0   # time.time() deadline for a wake to claim it
 
@@ -37,7 +37,7 @@ class EnrolRequest:
 
 
 def enrol_dir(home: Path) -> Path:
-    return Path(home) / "supernova_satellite" / "enrol"
+    return Path(home) / "supernova_intercom" / "enrol"
 
 
 def _write_json(path: Path, data: dict) -> None:

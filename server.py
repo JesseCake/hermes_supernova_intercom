@@ -1,14 +1,14 @@
-"""Satellite TCP server: endpoint registry, turn-taking and frame I/O.
+"""The intercom server: endpoint registry, turn-taking and frame I/O, and the speakers' TCP port.
 
 Endpoints are speakers (TCP, below) and phone lines (``phone.py``), which feed the same frames
 through ``attach``/``receive``: everything here treats them alike.
 
 This module knows nothing about Hermes. It owns the protocol state machine that Supernova's
-``SpeakerRemoteInterface`` implemented, and calls out to a ``SatelliteHooks`` object for the
+``SpeakerRemoteInterface`` implemented, and calls out to an ``IntercomHooks`` object for the
 parts that belong to the agent: speech synthesis, transcription, dispatching a turn and
 cancelling one. ``adapter.py`` provides the Hermes implementation; tests provide fakes.
 
-Per-endpoint lifecycle (unchanged from Supernova, so existing satellites work as they are):
+Per-endpoint lifecycle (unchanged from Supernova, so existing speakers work as they are):
 
     HELO            -> registered, idle
     WAKE            -> new session: greeting (or announcement, or a voice enrolment), then RDY0
@@ -28,7 +28,7 @@ can't stall the agent, and a barge-in can discard speech that hasn't been sent y
 
 Voice ID (optional ``voice`` object, see ``voiceid.VoiceService``): each utterance is identified
 while it is transcribed, and ``Endpoint.person`` says who spoke (sticky within a conversation). A
-wake that claims a pending ``hermes satellite enroll`` request becomes an enrolment session instead:
+wake that claims a pending ``hermes intercom enroll`` request becomes an enrolment session instead:
 the speaker asks the person to talk, collects their audio (nothing goes to the agent), saves their
 voiceprints and closes.
 """
@@ -83,7 +83,7 @@ class ServerSettings:
     barge_min_s: float = 0.3  # of unbroken speech before the reply stops
 
 
-class SatelliteHooks(Protocol):
+class IntercomHooks(Protocol):
     async def synthesize(self, text: str) -> bytes: ...
     async def transcribe(self, audio: np.ndarray) -> str: ...
     async def on_utterance(self, ep: "Endpoint", text: str, turn_token: str) -> None: ...
@@ -113,7 +113,7 @@ class Link(Protocol):
 
 
 class TcpLink:
-    """A satellite's TCP connection."""
+    """A speaker's TCP connection."""
 
     def __init__(self, writer: asyncio.StreamWriter):
         self.writer = writer
@@ -170,8 +170,8 @@ class Endpoint:
 
 
 
-class SatelliteServer:
-    def __init__(self, hooks: SatelliteHooks, settings: ServerSettings, vad_factory=None, voice=None):
+class IntercomServer:
+    def __init__(self, hooks: IntercomHooks, settings: ServerSettings, vad_factory=None, voice=None):
         self.hooks, self.settings = hooks, settings
         self._vad_factory = vad_factory
         self.voice = voice  # voiceid.VoiceService, or None for no voice ID
@@ -184,7 +184,7 @@ class SatelliteServer:
     async def start(self) -> None:
         self._server = await asyncio.start_server(self._handle_conn, self.settings.host, self.settings.port)
         addrs = ", ".join(str(s.getsockname()) for s in self._server.sockets)
-        logger.info("Supernova satellite server listening on %s", addrs)
+        logger.info("Supernova intercom: speakers connect on %s", addrs)
 
     @property
     def port(self) -> int:
@@ -269,7 +269,7 @@ class SatelliteServer:
         except (ConnectionError, asyncio.CancelledError):
             pass
         except Exception:
-            logger.warning("satellite %s: writer failed", ep.endpoint_id, exc_info=True)
+            logger.warning("%s: writer failed", ep.endpoint_id, exc_info=True)
 
     async def flush(self, ep: Endpoint, timeout: float = 5.0) -> None:
         """Wait until everything queued so far has been handed to the socket (tests, shutdown)."""
@@ -285,7 +285,7 @@ class SatelliteServer:
         try:
             pcm = await self.hooks.synthesize(text)
         except Exception:
-            logger.warning("satellite %s: speech synthesis failed", ep.endpoint_id, exc_info=True)
+            logger.warning("%s: speech synthesis failed", ep.endpoint_id, exc_info=True)
             return False
         self.queue_speech(ep, pcm, is_reply=is_reply)
         return bool(pcm)
@@ -316,14 +316,14 @@ class SatelliteServer:
             try:
                 request = await asyncio.to_thread(self.voice.claim_enrolment, ep.endpoint_id, ep.name)
             except Exception:
-                logger.warning("satellite %s: could not check for a voice enrolment", ep.endpoint_id,
+                logger.warning("%s: could not check for a voice enrolment", ep.endpoint_id,
                                exc_info=True)
             if request is not None:
                 ep.enrolment = _Enrolment(request)
                 text = self.voice.enrol_intro(request)
                 self.voice.report(request, "recording", speech_s=0.0, target_s=self.voice.enrol_target_s,
                                   speaker=ep.name or ep.endpoint_id)
-                logger.info("satellite %s: voice enrolment for %s", ep.endpoint_id, request.name)
+                logger.info("%s: voice enrolment for %s", ep.endpoint_id, request.name)
         if wake_payload:
             # Our own CALL comes back as a short token; anything else is announcement text from a
             # sender that put it straight into CALL (Supernova did; the Atom Echo truncates to 256 B).
@@ -352,7 +352,7 @@ class SatelliteServer:
                 try:
                     closed(ep)
                 except Exception:
-                    logger.debug("satellite %s: session-closed hook failed", ep.endpoint_id, exc_info=True)
+                    logger.debug("%s: session-closed hook failed", ep.endpoint_id, exc_info=True)
         self._deliver_next_announcement(ep)
 
     def _arm_idle(self, ep: Endpoint) -> None:
@@ -364,7 +364,7 @@ class SatelliteServer:
         async def _idle():
             await asyncio.sleep(self.settings.idle_timeout_s)
             if ep.session_active and ep.session_seq == seq and ep.turn_token is None:
-                logger.info("satellite %s: idle timeout, closing session", ep.endpoint_id)
+                logger.info("%s: idle timeout, closing session", ep.endpoint_id)
                 await self.close_session(ep)
 
         ep._idle_task = self._spawn(ep, _idle())
@@ -388,7 +388,7 @@ class SatelliteServer:
         try:
             text = (await self.hooks.transcribe(audio) or "").strip()
         except Exception:
-            logger.warning("satellite %s: transcription failed", ep.endpoint_id, exc_info=True)
+            logger.warning("%s: transcription failed", ep.endpoint_id, exc_info=True)
             text = ""
         if identify is not None:
             await self._note_speaker(ep, identify)
@@ -397,7 +397,7 @@ class SatelliteServer:
         if not text or _HALLUCINATION.fullmatch(text):
             self.send(ep, P.RDY0)  # nothing usable heard: listen again
             return
-        logger.debug("satellite %s heard: %r", ep.endpoint_id, text)
+        logger.debug("%s heard: %r", ep.endpoint_id, text)
         if self.settings.close_phrase and self.settings.close_phrase in text.lower():
             await self.close_session(ep)
             return
@@ -409,7 +409,7 @@ class SatelliteServer:
         try:
             await self.hooks.on_utterance(ep, text, token)
         except Exception:
-            logger.warning("satellite %s: dispatch failed", ep.endpoint_id, exc_info=True)
+            logger.warning("%s: dispatch failed", ep.endpoint_id, exc_info=True)
             await self.turn_finished(ep, token)
 
     async def _note_speaker(self, ep: Endpoint, identify: "asyncio.Future") -> None:
@@ -417,16 +417,16 @@ class SatelliteServer:
         try:
             found, candidate, seconds = await identify
         except Exception:
-            logger.warning("satellite %s: voice ID failed", ep.endpoint_id, exc_info=True)
+            logger.warning("%s: voice ID failed", ep.endpoint_id, exc_info=True)
             return
         before = ep.person
         ep.person = ep.speaker_track.update(found, seconds)
         if found is not None:
-            logger.info("satellite %s: speaker %s (score %.2f, +%.2f, %.1fs)%s", ep.endpoint_id,
+            logger.info("%s: speaker %s (score %.2f, +%.2f, %.1fs)%s", ep.endpoint_id,
                         found.person_id, found.score, found.margin, seconds,
                         "" if ep.person is found else f"; keeping {ep.person.person_id}")
         elif candidate is not None:
-            logger.info("satellite %s: speaker unclear (best %s %.2f, +%.2f, %.1fs); %s", ep.endpoint_id,
+            logger.info("%s: speaker unclear (best %s %.2f, +%.2f, %.1fs); %s", ep.endpoint_id,
                         candidate.person_id, candidate.score, candidate.margin, seconds,
                         f"keeping {before.person_id}" if before is not None else "unknown")
 
@@ -465,12 +465,12 @@ class SatelliteServer:
                 result = await asyncio.to_thread(voice.finish_enrolment, req, enrolment.utterances,
                                                  ep.endpoint_id)
             except Exception as exc:
-                logger.warning("satellite %s: voice enrolment failed", ep.endpoint_id, exc_info=True)
+                logger.warning("%s: voice enrolment failed", ep.endpoint_id, exc_info=True)
                 voice.report(req, "failed", error=f"could not save the voiceprints: {exc}")
                 await self.speak(ep, "Sorry, something went wrong saving your voice.")
             else:
                 voice.report(req, result.state, **result.info)
-                logger.info("satellite %s: voice enrolment for %s %s (%s)", ep.endpoint_id, req.name,
+                logger.info("%s: voice enrolment for %s %s (%s)", ep.endpoint_id, req.name,
                             result.state, result.info)
                 await self.speak(ep, result.spoken)
         if ep.session_active and ep.session_seq == seq:
@@ -508,7 +508,7 @@ class SatelliteServer:
         if ep.turn_token != token or ep.turn_audio or ep.turn_interrupted:
             return
         ep.last_filler_at = time.monotonic()
-        logger.info("satellite %s: tool cue %r", ep.endpoint_id, text)
+        logger.info("%s: tool cue %r", ep.endpoint_id, text)
         await self.speak(ep, text, is_reply=False)
 
     async def turn_finished(self, ep: Endpoint, turn_token: Optional[str]) -> None:
@@ -555,7 +555,7 @@ class SatelliteServer:
     @staticmethod
     def _log_listening(ep: Endpoint) -> None:
         if ep.playing and ep.barge is not None:
-            logger.info("satellite %s: listened over the reply: %s", ep.endpoint_id, ep.barge.summary())
+            logger.info("%s: listened over the reply: %s", ep.endpoint_id, ep.barge.summary())
 
     def _voice_barge_allowed(self, ep: Endpoint) -> bool:
         setting = self.settings.voice_barge_in
@@ -566,7 +566,7 @@ class SatelliteServer:
     async def _voice_barge_in(self, ep: Endpoint, heard: np.ndarray) -> None:
         """Someone talked over the reply: silence the speaker, cancel the turn, and record what
         they're saying as the next utterance, from just before they started."""
-        logger.info("satellite %s: barge-in by voice%s", ep.endpoint_id,
+        logger.info("%s: barge-in by voice%s", ep.endpoint_id,
                     " over the greeting" if ep.playing_greeting else "")
         ep.cut_in = not ep.playing_greeting  # talking over "I'm here" interrupts nothing
         ep.playing = ep.end_requested = False  # and no hang-up after it
@@ -599,8 +599,8 @@ class SatelliteServer:
     # ── announcements (server-initiated, Supernova's CALL) ───────────────────
 
     def announce(self, endpoint_id: str, text: str) -> bool:
-        """Speak ``text`` on a satellite. Idle: sent now via CALL. In a session: queued until it
-        ends. False when the satellite isn't connected."""
+        """Speak ``text`` on a speaker. Idle: sent now via CALL. In a session: queued until it
+        ends. False when the speaker isn't connected."""
         ep = self._endpoints.get(endpoint_id)
         if ep is None:
             return False
@@ -616,7 +616,7 @@ class SatelliteServer:
         ep._announce_seq += 1
         token = f"{ANNOUNCE_PREFIX}{ep._announce_seq}"
         ep._announce_slots[token] = text
-        # Keep at most a few unanswered slots (a satellite that ignored CALL never echoes it).
+        # Keep at most a few unanswered slots (a speaker that ignored CALL never echoes it).
         while len(ep._announce_slots) > 8:
             ep._announce_slots.pop(next(iter(ep._announce_slots)))
         self.send(ep, P.CALL, token.encode())
@@ -658,10 +658,10 @@ class SatelliteServer:
         old = self._endpoints.get(ep.endpoint_id)
         self._endpoints[ep.endpoint_id] = ep
         if old is not None:
-            logger.info("satellite %s reconnected; dropping the old connection", ep.endpoint_id)
+            logger.info("%s reconnected; dropping the old connection", ep.endpoint_id)
             with contextlib.suppress(Exception):
                 old.link.close()
-        logger.info("%s %s (%s) registered from %s%s", "phone line" if kind == "phone" else "satellite",
+        logger.info("%s %s (%s) registered from %s%s", "phone line" if kind == "phone" else "speaker",
                     ep.endpoint_id, ep.name, addr,
                     "; talking over a reply interrupts it" if ep.barge is not None else "")
         with contextlib.suppress(Exception):
@@ -684,15 +684,15 @@ class SatelliteServer:
         ep: Optional[Endpoint] = None
         try:
             if not self._address_allowed(addr):
-                logger.warning("satellite connection from %s refused (not in allowed_networks)", addr)
+                logger.warning("speaker connection from %s refused (not in allowed_networks)", addr)
                 return
             tag, payload = await asyncio.wait_for(P.read_frame(reader), timeout=30)
             if tag != P.HELO:
-                logger.warning("satellite %s: first frame was %r, expected HELO", addr, tag)
+                logger.warning("speaker %s: first frame was %r, expected HELO", addr, tag)
                 return
             hello = P.parse_helo(payload)
             if self.settings.shared_token and hello.token != self.settings.shared_token:
-                logger.warning("satellite %s (%s): bad or missing token", addr, hello.endpoint_id)
+                logger.warning("speaker %s (%s): bad or missing token", addr, hello.endpoint_id)
                 return
             ep = await self.attach(hello, TcpLink(writer), addr)
             while True:
@@ -701,7 +701,7 @@ class SatelliteServer:
         except (asyncio.IncompleteReadError, ConnectionError, asyncio.TimeoutError):
             pass
         except P.ProtocolError as exc:
-            logger.warning("satellite %s: protocol error: %s", addr, exc)
+            logger.warning("speaker %s: protocol error: %s", addr, exc)
         except asyncio.CancelledError:
             pass
         finally:
@@ -721,7 +721,7 @@ class SatelliteServer:
             t.cancel()
         if self._endpoints.get(ep.endpoint_id) is ep:
             del self._endpoints[ep.endpoint_id]
-            logger.info("%s %s disconnected", "phone line" if ep.kind == "phone" else "satellite",
+            logger.info("%s %s disconnected", "phone line" if ep.kind == "phone" else "speaker",
                         ep.endpoint_id)
             with contextlib.suppress(Exception):
                 await self.hooks.on_registry_change(ep, False)
@@ -771,22 +771,22 @@ class SatelliteServer:
                 if utterance is not None:
                     self._end_listening(ep, utterance)
         elif tag == P.INT0:
-            logger.info("satellite %s: barge-in", ep.endpoint_id)
+            logger.info("%s: barge-in", ep.endpoint_id)
             ep.cut_in = ep.cut_in or (ep.playing and not ep.playing_greeting) or ep.turn_token is not None
             await self._interrupt(ep)
         elif tag == P.BYE0:
-            logger.info("satellite %s: hang-up", ep.endpoint_id)
+            logger.info("%s: hang-up", ep.endpoint_id)
             await self._interrupt(ep)
             await self.close_session(ep)
         elif tag == P.HELO:
             pass  # re-registration on the same connection: nothing to do
         else:
-            logger.debug("satellite %s: ignoring frame %r", ep.endpoint_id, tag)
+            logger.debug("%s: ignoring frame %r", ep.endpoint_id, tag)
 
     def _end_listening(self, ep: Endpoint, utterance: np.ndarray) -> None:
         ep.listening = ep.playing = False
         self._cancel_idle(ep)
-        self.send(ep, P.THNK)  # immediately, so the satellite stops streaming and shows thinking
+        self.send(ep, P.THNK)  # immediately, so the speaker stops streaming and shows thinking
         self._spawn(ep, self._utterance(ep, utterance))
 
 

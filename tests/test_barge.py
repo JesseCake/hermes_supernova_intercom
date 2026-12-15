@@ -121,7 +121,7 @@ class Speaker:
 
 async def _setup(features=None, **settings):
     hooks = Hooks()
-    srv = server_mod.SatelliteServer(
+    srv = server_mod.IntercomServer(
         hooks, server_mod.ServerSettings(host="127.0.0.1", port=0, slow_notice_s=0, idle_timeout_s=0,
                                          silence_s=0.3, **settings),
         vad_factory=lambda: loud_vad)
@@ -328,7 +328,7 @@ def test_speakers_without_voice_barge_in_hang_up_at_once():
 def test_talking_over_the_greeting_becomes_the_first_message():
     async def run():
         hooks = Hooks()
-        srv = server_mod.SatelliteServer(
+        srv = server_mod.IntercomServer(
             hooks, server_mod.ServerSettings(host="127.0.0.1", port=0, slow_notice_s=0, idle_timeout_s=0,
                                              silence_s=0.3),
             vad_factory=lambda: loud_vad)
@@ -357,7 +357,7 @@ def test_talking_over_the_greeting_becomes_the_first_message():
 def test_greeting_not_listened_over_without_echo_cancelling():
     async def run():
         hooks = Hooks()
-        srv = server_mod.SatelliteServer(
+        srv = server_mod.IntercomServer(
             hooks, server_mod.ServerSettings(host="127.0.0.1", port=0, slow_notice_s=0, idle_timeout_s=0),
             vad_factory=lambda: loud_vad)
         hooks.server = srv

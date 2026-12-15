@@ -1,4 +1,4 @@
-# Supernova satellite speakers for Hermes
+# Supernova intercom for Hermes
 
 Smart speakers and phone lines for [Hermes Agent](https://github.com/NousResearch/hermes-agent):
 wake a speaker or pick up the phone, talk, and Hermes answers out loud. It knows who is speaking, can
@@ -13,7 +13,7 @@ now does the agent part far better than one person's project could, so rather th
 parallel framework, the parts that made Supernova a household companion are being ported to Hermes
 as plugins:
 
-- **this plugin**: Supernova's speaker server, turn-taking and voice ID, as a Hermes platform;
+- **this plugin**: Supernova's speakers and phone line, turn-taking and voice ID, as a Hermes platform;
 - **[supernova-memory](https://github.com/JesseCake/hermes_supernova_memory)**: Supernova's
   per-person memory, recalled by meaning, as a Hermes memory provider.
 
@@ -40,7 +40,7 @@ answers; a cron job or `send_message` to the line rings the phone and speaks whe
 phone line is a chat just like a speaker, with the same conversations, interrupting, hang-ups and
 voice ID, minus the beeps. See [Phone lines](#phone-lines-asterisk) below to set one up.
 
-Speakers and phone lines can each be switched off: phones only (no satellite port open), speakers
+Speakers and phone lines can each be switched off: phones only (no speaker port open), speakers
 only, or both.
 
 ## What you get
@@ -65,11 +65,11 @@ each profile: `voice` below is the same as `hermes -p voice`.
 
 ```bash
 hermes profile create voice
-git clone https://github.com/JesseCake/hermes_supernova_speaker_plugin ~/hermes_supernova_satellite
+git clone https://github.com/JesseCake/hermes_supernova_intercom ~/hermes_supernova_intercom
 mkdir -p ~/.hermes/profiles/voice/plugins
-ln -s ~/hermes_supernova_satellite ~/.hermes/profiles/voice/plugins/supernova_satellite
-voice plugins enable supernova-satellite     # installs the Python dependencies into Hermes
-voice satellite setup                         # voice, speakers, slots... (see below)
+ln -s ~/hermes_supernova_intercom ~/.hermes/profiles/voice/plugins/supernova_intercom
+voice plugins enable supernova-intercom     # installs the Python dependencies into Hermes
+voice intercom setup                         # voice, speakers, slots... (see below)
 voice model                                   # the model the speakers talk to
 hermes gateway migrate                        # if your main agent already runs a gateway (see below)
 hermes gateway restart
@@ -90,13 +90,13 @@ agent's model, settings and history.
 **Updating:**
 
 ```bash
-cd ~/hermes_supernova_satellite && git pull
+cd ~/hermes_supernova_intercom && git pull
 hermes gateway restart
 ```
 
 ## Configuration
 
-### `voice satellite setup`
+### `voice intercom setup`
 
 Asks for each choice, with a default you accept by pressing Enter:
 
@@ -137,13 +137,13 @@ Piper's download cache. Options skip the matching question; `-y` asks nothing:
 | `--no-cuda` | CUDA on | Run Piper on the CPU |
 | `-y` | | Ask nothing |
 
-`voice satellite disable` turns the listener off again.
+`voice intercom disable` turns the whole intercom off again (speakers and phone lines).
 
 What it writes to the voice profile's `config.yaml` (you can also write this by hand):
 
 ```yaml
 platforms:
-  supernova_satellite:
+  supernova_intercom:
     enabled: true
     extra:
       stt:
@@ -161,7 +161,7 @@ tts:
     voice: /home/you/voices/myvoice.onnx
     use_cuda: true
   streaming:
-    provider: satellite_sentences       # speak each sentence as soon as it is written
+    provider: intercom_sentences       # speak each sentence as soon as it is written
 tools:
   tool_search:
     enabled: "off"                      # offer end_conversation directly; one less round trip
@@ -178,17 +178,17 @@ providers:
     extra_body: {id_slot: 1, cache_prompt: true}
 ```
 
-and in the profile's `.env`: `SUPERNOVA_SATELLITE_ALLOW_ALL_USERS=true` (every speaker), or
-`SUPERNOVA_SATELLITE_ALLOWED_USERS=kitchen,lounge`.
+and in the profile's `.env`: `SUPERNOVA_INTERCOM_ALLOW_ALL_USERS=true` (every speaker), or
+`SUPERNOVA_INTERCOM_ALLOWED_USERS=kitchen,lounge`.
 
 ### Listener settings
 
-Every setting has a default. Override any of them under `platforms.supernova_satellite.extra`, or
-with an environment variable `SUPERNOVA_SATELLITE_<KEY>`:
+Every setting has a default. Override any of them under `platforms.supernova_intercom.extra`, or
+with an environment variable `SUPERNOVA_INTERCOM_<KEY>`:
 
 ```yaml
 platforms:
-  supernova_satellite:
+  supernova_intercom:
     enabled: true
     extra:
       greeting: "I'm here"
@@ -200,8 +200,8 @@ platforms:
       turn_timeout_s: 180          # give up on a turn that never finishes
       close_phrase: "finish conversation"
       allowed_networks: "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7,fe80::/10"
-      token: ""                    # if set, speakers must send it in their HELO (or SUPERNOVA_SATELLITE_TOKEN)
-      speakers: true               # false: no satellite port (phone lines only)
+      token: ""                    # if set, speakers must send it in their HELO (or SUPERNOVA_INTERCOM_TOKEN)
+      speakers: true               # false: no speaker port (phone lines only)
       voice_barge_in: true         # talk over a reply to stop it; see "Barge-in" below
       barge_threshold: 0.8
       barge_min_s: 0.3
@@ -210,7 +210,7 @@ platforms:
         memory: ""
 ```
 
-`SUPERNOVA_SATELLITE_HOME_CHANNEL=kitchen` in `.env` picks the default speaker for announcements.
+`SUPERNOVA_INTERCOM_HOME_CHANNEL=kitchen` in `.env` picks the default speaker for announcements.
 
 ### Phone lines (Asterisk)
 
@@ -219,17 +219,17 @@ dialplan runs `Stasis(supernova)` for a call, the call is the plugin's: it answe
 the conversation goes exactly as it does on a speaker.
 
 ```bash
-voice satellite phone setup     # ARI address, user and password, and your lines; then tests them
-voice satellite phone test      # check the login and that each line's phone is registered
-voice satellite phone off       # stop answering
-voice satellite speakers off    # phone lines only: close the satellite port
+voice intercom phone setup     # ARI address, user and password, and your lines; then tests them
+voice intercom phone test      # check the login and that each line's phone is registered
+voice intercom phone off       # stop answering
+voice intercom speakers off    # phone lines only: close the speaker port
 ```
 
 What it writes (the ARI password goes to `.env` as `SUPERNOVA_PHONE_ARI_PASSWORD`):
 
 ```yaml
 platforms:
-  supernova_satellite:
+  supernova_intercom:
     enabled: true
     extra:
       speakers: true                    # false for phone lines only
@@ -282,11 +282,11 @@ How a call behaves:
   hanging up. The agent's goodbye plays to the end first, and you can talk over it to carry on.
 - **Interrupting.** Phones cancel their own line echo, so talking over the agent stops it, as on an
   echo-cancelling speaker (`echo_cancelling: false` if your line echoes and it stops itself).
-- **Announcements.** `send_message` or a cron job to `supernova_satellite:hall` rings the phone. When
+- **Announcements.** `send_message` or a cron job to `supernova_intercom:hall` rings the phone. When
   someone answers they hear the announcement and can reply. If nobody answers in `ring_timeout_s`
   it's dropped, with a warning in the log.
 - **Voice ID** works on calls, but phone audio is narrowband, so it's less sure than on a speaker:
-  enrol through a speaker. Calls never pick up a pending `satellite enroll`.
+  enrol through a speaker. Calls never pick up a pending `intercom enroll`.
 - **The agent knows it's a phone call.** Each turn tells it which line it's on.
 
 ### Announcements
@@ -295,7 +295,7 @@ Anything Hermes delivers to a speaker outside a conversation is spoken:
 
 ```bash
 voice cron create "0 7 * * *" "Give me a 2-sentence weather summary for today" \
-  --deliver supernova_satellite:kitchen --no-wrap-response
+  --deliver supernova_intercom:kitchen --no-wrap-response
 ```
 
 If the speaker is mid-conversation, the announcement waits until it hangs up. The gateway must be
@@ -336,11 +336,11 @@ Enrol each person once, through a speaker, so it learns their voice through the 
 it will hear them on:
 
 ```bash
-voice satellite enroll Jesse                # then wake any speaker within 2 minutes
-voice satellite enroll Dean --speaker kitchen
-voice satellite enroll Jesse --add          # add more voiceprints, e.g. through another speaker
-voice satellite voices                      # who is enrolled
-voice satellite forget Dean
+voice intercom enroll Jesse                # then wake any speaker within 2 minutes
+voice intercom enroll Dean --speaker kitchen
+voice intercom enroll Jesse --add          # add more voiceprints, e.g. through another speaker
+voice intercom voices                      # who is enrolled
+voice intercom forget Dean
 ```
 
 The speaker says "Hi Jesse, let's learn your voice" and asks them to talk naturally for about 20
@@ -352,7 +352,7 @@ From then on a recognised person's message reaches the agent as
 doesn't know who it's talking to. Voice ID is for personalisation, not security: a recording or a
 good impression can fool it, so don't let it unlock anything.
 
-Tuning, under `platforms.supernova_satellite.extra.voice_id`:
+Tuning, under `platforms.supernova_intercom.extra.voice_id`:
 
 ```yaml
 voice_id:
@@ -371,11 +371,11 @@ stranger accepted. To check them on your own voices, record a few `<name>_<n>.wa
 
 ### Speech-to-text
 
-Two engines, chosen in `config.yaml` (or with `satellite setup --stt`):
+Two engines, chosen in `config.yaml` (or with `intercom setup --stt`):
 
 ```yaml
 platforms:
-  supernova_satellite:
+  supernova_intercom:
     extra:
       stt:
         engine: parakeet        # parakeet (default) or whisper
@@ -390,7 +390,7 @@ platforms:
 - **parakeet** (default): NVIDIA's Parakeet TDT 110M, run by sherpa-onnx (already installed for voice
   ID) on the CPU. It only processes what was said, where Whisper always processes a 30-second window,
   so a spoken command takes about 0.1 s instead of about 1 s. The model (about 110 MB) is downloaded by
-  `satellite setup`, or on the first gateway start, into `~/.cache/hermes-supernova-satellite/`, and
+  `intercom setup`, or on the first gateway start, into `~/.cache/hermes-supernova-intercom/`, and
   checked against pinned checksums. Until it's there, or if it ever fails, the speakers use Whisper.
 - **whisper**: Hermes' own speech-to-text, with its `stt.local` settings (model, language and so on).
 
@@ -399,9 +399,9 @@ streets, stations. Parakeet leans towards them as it decodes; Whisper is given t
 Add and remove words with:
 
 ```bash
-voice satellite words                         # list them
-voice satellite words add Chudney "Flinders Street"
-voice satellite words remove Chudney
+voice intercom words                         # list them
+voice intercom words add Chudney "Flinders Street"
+voice intercom words remove Chudney
 hermes gateway restart                        # apply
 ```
 
@@ -449,7 +449,7 @@ Each speaker keeps one TCP connection to the plugin. Every frame is a 4-byte tag
 | `BYE0` | hang up | `HUSH` | stop playing now (echo-cancelling speakers only) |
 
 Connections are accepted only from `allowed_networks` (private ranges by default), then only from
-speaker ids Hermes allows (`SUPERNOVA_SATELLITE_ALLOWED_USERS` or `..._ALLOW_ALL_USERS`). Each
+speaker ids Hermes allows (`SUPERNOVA_INTERCOM_ALLOWED_USERS` or `..._ALLOW_ALL_USERS`). Each
 speaker is a Hermes chat whose id is the speaker's id.
 
 ### A conversation
@@ -509,12 +509,12 @@ get `HUSH` and work as before.
 
 ### Phone calls
 
-A phone line talks to the satellite server through the same frames a speaker sends over TCP, so all
+A phone line talks to the intercom server through the same frames a speaker sends over TCP, so all
 of the above applies to calls unchanged. The plugin keeps a WebSocket open to Asterisk's ARI and
 registers the lines while it's up. For each call it creates an `externalMedia` channel, bridges it to
 the caller and streams the audio both ways over RTP on localhost:
 
-| Call | Satellite frame |
+| Call | Speaker protocol frame |
 | --- | --- |
 | Call answered (or our outbound call picked up) | `WAKE` (or `OPEN` with the announcement) |
 | Caller's audio (RTP from Asterisk) | `AUD0`, all the time |
@@ -572,10 +572,10 @@ the next person by `margin`. Within a conversation the answer is sticky: a short
 was recognised before, and switching to someone else needs a strong match on at least 1.2 s of
 speech.
 
-Enrolment is a hand-off between the command and the gateway: `satellite enroll` writes a request
+Enrolment is a hand-off between the command and the gateway: `intercom enroll` writes a request
 file, the next wake on a matching speaker claims it and records instead of chatting, and the command
 follows a status file until it's done. Voiceprints are stored per profile in
-`<profile home>/supernova_satellite/voices/<person>.json`.
+`<profile home>/supernova_intercom/voices/<person>.json`.
 
 The person travels to the agent only as the `[Identified by voice: Name]` tag: Hermes refuses extra metadata on
 messages from adapters like this one, and the speaker stays the conversation's user so the
@@ -585,24 +585,24 @@ reads the tag to give each person their own memories.
 ## Troubleshooting
 
 The voice agent's log is `~/.hermes/profiles/voice/logs/agent.log` (errors also in `errors.log`).
-`grep satellite` it first.
+`grep -i intercom` it first, then the speaker or line id.
 
 **The speakers can't connect.**
-- Is the listener up? `ss -ltn | grep 10400`. The log says `Supernova satellite server listening on`
+- Is the listener up? `ss -ltn | grep 10400`. The log says `Supernova intercom: speakers connect on`
   at start, or `cannot listen on ...` if the port is taken.
-- Is the plugin enabled? `voice plugins show supernova-satellite`. If an update added a dependency
+- Is the plugin enabled? `voice plugins show supernova-intercom`. If an update added a dependency
   that clashes with one Hermes pins, Hermes switches the plugin off instead of breaking the gateway.
   See why with
   `grep -o '"message": "[^"]*supernova[^"]*' ~/.hermes/logs/update_receipts/latest.json`, then
-  `voice plugins enable supernova-satellite` and `hermes gateway restart`. (`latest.json` is the last
+  `voice plugins enable supernova-intercom` and `hermes gateway restart`. (`latest.json` is the last
   rebuild with something to report, so it can still show an old problem; `plugins show` is current.)
 - `connection from ... refused (not in allowed_networks)`: the speaker isn't on a private network;
   add its range to `allowed_networks`.
 - `bad or missing token`: `token` is set but the speaker doesn't send it.
-- A connected speaker logs `satellite kitchen (Kitchen) registered from ...`.
+- A connected speaker logs `speaker kitchen (Kitchen) registered from ...`.
 
 **The speaker says "This speaker isn't allowed to talk to me yet."** Its id isn't allowed: add it to
-`SUPERNOVA_SATELLITE_ALLOWED_USERS`, or set `SUPERNOVA_SATELLITE_ALLOW_ALL_USERS=true`, in the voice
+`SUPERNOVA_INTERCOM_ALLOWED_USERS`, or set `SUPERNOVA_INTERCOM_ALLOW_ALL_USERS=true`, in the voice
 profile's `.env`.
 
 **Replies take a minute.** Install hermes_llama_cache (see "Keeping the prompt cache warm") and check
@@ -617,30 +617,30 @@ always ends the call.
 
 **Voice ID.**
 - `voice ID is off (the sherpa-onnx package isn't installed)`: run `voice plugins enable
-  supernova-satellite` to install the dependencies, then restart.
+  supernova-intercom` to install the dependencies, then restart.
 - `voice ID on, nobody enrolled yet`: enrol someone.
 - `speaker unclear (best jesse 0.31, +0.12, 0.9s)`: the match wasn't confident. Short utterances
   score lower; if it happens often for one person, add voiceprints through the speaker they use
   (`enroll NAME --add --speaker lounge`) or lower `threshold` a little.
-- `satellite enroll` waits and nothing happens: the gateway must be running, and you must wake a
+- `intercom enroll` waits and nothing happens: the gateway must be running, and you must wake a
   speaker (the right one, with `--speaker`) within `--wait` seconds.
 
 **Announcements don't play.** Deliver from the gateway (cron jobs with `--deliver
-supernova_satellite:<id>`); a separate `hermes send` process isn't connected to the speakers. Settings
+supernova_intercom:<id>`); a separate `hermes send` process isn't connected to the speakers. Settings
 Hermes reads straight from the process environment come from the *default* profile's `.env` under a
 shared gateway, not the voice profile's.
 
 **Transcription fails.** `Parakeet could not load; using Whisper` in the gateway log: the model
-didn't download or verify; run `voice satellite setup` again to fetch it, or set `stt.engine:
+didn't download or verify; run `voice intercom setup` again to fetch it, or set `stt.engine:
 whisper`. `transcription failed: ...` comes from Hermes' Whisper; check `stt.provider` and that the
 faster-whisper model downloaded.
 
-**A name keeps coming out wrong.** Add it: `voice satellite words add Chudney`, then restart the
+**A name keeps coming out wrong.** Add it: `voice intercom words add Chudney`, then restart the
 gateway.
 
 ### Phone lines
 
-- **`satellite phone test` says the login was refused.** The user and password must match a
+- **`intercom phone test` says the login was refused.** The user and password must match a
   `[user]` section in `ari.conf`, and `http.conf` must have the HTTP server enabled.
 - **Dialling the extension gives a dial tone or silence.** Nothing is connected to the ARI app: is
   the gateway running with `phone.enabled: true`? The log says `Supernova phone: connected to
@@ -656,9 +656,9 @@ gateway.
 Run the tests in their own virtual environment (not Hermes'):
 
 ```bash
-python3 -m venv ~/venvs/satellite-tests
-~/venvs/satellite-tests/bin/pip install numpy onnxruntime sherpa-onnx aiohttp pytest
-~/venvs/satellite-tests/bin/python -m pytest ~/hermes_supernova_satellite/tests
+python3 -m venv ~/venvs/intercom-tests
+~/venvs/intercom-tests/bin/pip install numpy onnxruntime sherpa-onnx aiohttp pytest
+~/venvs/intercom-tests/bin/python -m pytest ~/hermes_supernova_intercom/tests
 ```
 
 `tests/test_voiceid.py` covers the voiceprint store, matching, sticky identification and the
@@ -675,19 +675,19 @@ ring the phone, the transfer digit, barge-in, and the mu-law codec and resampler
 | `protocol.py` | Frame codec (`<4sI` tag + length), HELO parsing |
 | `server.py` | TCP server, endpoint registry, turn-taking state machine (no Hermes imports) |
 | `phone.py` | Phone lines: Asterisk ARI, calls, RTP, mu-law and 8/16 kHz conversion |
-| `phone_cli.py` | `satellite phone setup` / `test` / `off` |
+| `phone_cli.py` | `intercom phone setup` / `test` / `off` |
 | `endpointing.py`, `vad.py` | Silero VAD and utterance endpointing |
 | `audio.py` | Resampling and decoding to 16 kHz int16 |
 | `adapter.py` | The Hermes platform adapter |
-| `tts_stream.py` | `satellite_sentences`: sentence-at-a-time speech |
+| `tts_stream.py` | `intercom_sentences`: sentence-at-a-time speech |
 | `tools.py` | `end_conversation`, and hanging up when the model writes it as text |
 | `cues.py` | Spoken cues while tools run |
 | `guard.py` | Keeps the turn after a hang-up silent; no hang-up after a question |
 | `spoken.py` | Strips model reasoning and tags from anything spoken |
 | `stt.py` | Speech-to-text: Parakeet download and decoding, the words list, Whisper's prompt |
 | `voiceid.py` | Voice ID: model download, voiceprint store, matching, enrolment |
-| `enrol.py` | Hand-off between `satellite enroll` and the gateway |
-| `cli.py` | `satellite setup` / `disable` / `speakers` / `enroll` / `voices` / `forget` / `words` |
+| `enrol.py` | Hand-off between `intercom enroll` and the gateway |
+| `cli.py` | `intercom setup` / `disable` / `speakers` / `enroll` / `voices` / `forget` / `words` |
 | `scripts/eval_voiceid.py` | Tune voice ID thresholds on your own recordings |
 
 Not ported from Supernova yet: relay sessions (handing a conversation between agents).

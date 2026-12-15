@@ -1,4 +1,4 @@
-"""``end_conversation``: lets the model hang up a satellite session (Supernova's hangup tool)."""
+"""``end_conversation``: lets the model hang up a speaker session (Supernova's hangup tool)."""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
-PLATFORM = "supernova_satellite"
-TOOLSET = "supernova_satellite"
+PLATFORM = "supernova_intercom"
+TOOLSET = "supernova_intercom"
 
-# Live adapters in this process; the tool finds the satellite through them.
+# Live adapters in this process; the tool finds the speaker through them.
 ADAPTERS: "weakref.WeakSet[Any]" = weakref.WeakSet()
 
 _DESCRIPTION = (
@@ -87,12 +87,12 @@ def hangup_written_as_text(response_text: str = "", platform: str = "", **_: Any
     adapters = list(ADAPTERS)
     if written:
         if chat_id and any(adapter.request_end(chat_id) for adapter in adapters):
-            logger.info("satellite %s: end_conversation written as text; hanging up", chat_id)
+            logger.info("%s: end_conversation written as text; hanging up", chat_id)
         else:
             logger.warning("end_conversation written as text, but no live speaker session to hang up")
         return cleaned or "Goodbye."
     if chat_id and any(adapter.user_closed(chat_id) and adapter.request_end(chat_id) for adapter in adapters):
-        logger.info("satellite %s: the user closed and the reply asks nothing; hanging up after it", chat_id)
+        logger.info("%s: the user closed and the reply asks nothing; hanging up after it", chat_id)
     return None
 
 

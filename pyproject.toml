@@ -1,7 +1,7 @@
 [project]
-name = "hermes-supernova-satellite"
+name = "hermes-supernova-intercom"
 version = "0.3.0"
-description = "Hermes platform plugin for Supernova voice satellites and phone lines (Asterisk)"
+description = "Hermes platform plugin for Supernova voice speakers and phone lines (Asterisk)"
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26",

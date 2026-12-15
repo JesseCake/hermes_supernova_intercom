@@ -213,7 +213,7 @@ async def _setup(reply_s=0.1, **phone_settings):
     ast = FakeAsterisk()
     await ast.start()
     hooks = Hooks(reply_s)
-    srv = server_mod.SatelliteServer(
+    srv = server_mod.IntercomServer(
         hooks, server_mod.ServerSettings(slow_notice_s=0, idle_timeout_s=0, barge_min_s=0.2),
         vad_factory=lambda: loud_vad)
     hooks.server = srv

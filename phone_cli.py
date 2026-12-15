@@ -1,6 +1,6 @@
-"""``hermes satellite phone ...``: connect a profile to Asterisk so phone lines reach the agent.
+"""``hermes intercom phone ...``: connect a profile to Asterisk so phone lines reach the agent.
 
-``setup`` writes ``platforms.supernova_satellite.extra.phone`` (and the ARI password to .env), then
+``setup`` writes ``platforms.supernova_intercom.extra.phone`` (and the ARI password to .env), then
 runs ``test``, which checks Asterisk's ARI from this machine: the login, and whether each line's
 phone is registered. Asterisk's own config
 (ari.conf, http.conf, the dialplan) needs root, so it's printed for you rather than written.
@@ -51,7 +51,7 @@ def dispatch(args: argparse.Namespace) -> int:
         _set(f"{PHONE_KEY}.enabled", False)
         print("Phone lines off. Restart the gateway to apply.")
         return 0
-    print("usage: hermes satellite phone {setup,test,off}  (see --help)")
+    print("usage: hermes intercom phone {setup,test,off}  (see --help)")
     return 1
 
 
@@ -76,7 +76,7 @@ def _config() -> dict:
 def _settings():
     from .phone import settings_from_extra
 
-    plat = (_config().get("platforms") or {}).get("supernova_satellite") or {}
+    plat = (_config().get("platforms") or {}).get("supernova_intercom") or {}
     return settings_from_extra(plat.get("extra") or {}, _secret)
 
 
@@ -134,7 +134,7 @@ def setup(args: argparse.Namespace) -> int:
     _set(f"{PHONE_KEY}.ari", {"url": url, "user": user})
     _set(f"{PHONE_KEY}.lines", {line_id: {"number": number, "name": name} for line_id, number, name in lines})
     _allow(line_id for line_id, _, _ in lines)
-    if not quiet and _yes("Turn the speakers off (only phone lines; no satellite port)?", default=False):
+    if not quiet and _yes("Turn the speakers off (only phone lines; no speaker port)?", default=False):
         _set(f"{PLATFORM_KEY}.extra.speakers", False)
     print()
     status = test()
@@ -144,18 +144,18 @@ def setup(args: argparse.Namespace) -> int:
 
 def _allow(line_ids) -> None:
     """Phone lines are chats like the speakers: make sure the allowed-users list lets them in."""
-    if _secret("SUPERNOVA_SATELLITE_ALLOW_ALL_USERS").strip().lower() in {"1", "true", "yes", "on"}:
+    if _secret("SUPERNOVA_INTERCOM_ALLOW_ALL_USERS").strip().lower() in {"1", "true", "yes", "on"}:
         return
-    allowed = [a for a in _secret("SUPERNOVA_SATELLITE_ALLOWED_USERS").replace(" ", "").split(",") if a]
+    allowed = [a for a in _secret("SUPERNOVA_INTERCOM_ALLOWED_USERS").replace(" ", "").split(",") if a]
     added = [i for i in line_ids if i not in allowed]
     if added:
-        _set("SUPERNOVA_SATELLITE_ALLOWED_USERS", ",".join(allowed + added))
+        _set("SUPERNOVA_INTERCOM_ALLOWED_USERS", ",".join(allowed + added))
 
 
 def test() -> int:
     settings = _settings()
     if not settings.lines:
-        print("No phone lines are configured (satellite phone setup).")
+        print("No phone lines are configured (intercom phone setup).")
     try:
         return asyncio.run(_check(settings))
     except KeyboardInterrupt:

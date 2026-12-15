@@ -159,8 +159,8 @@ class Hooks:
         pass
 
 
-class FakeSatellite:
-    """Speaks the satellite side of the protocol: wake, then stream utterances as AUD0 when the
+class FakeSpeaker:
+    """Speaks the speaker side of the protocol: wake, then stream utterances as AUD0 when the
     server says RDY0, with silence after each so the server's VAD ends the utterance."""
 
     def __init__(self, port, sat_id, name):
@@ -213,19 +213,19 @@ async def _enrol_then_identify(tmp_path):
     vad_factory = (lambda: vadmod.SileroVAD(vad_path)) if vad_path else (lambda: vadmod.EnergyVAD())
     people = recordings()
     assert len(people) >= 2, "need two people"
-    service = voiceid.VoiceService(tmp_path / "supernova_satellite", model_path=MODEL)
+    service = voiceid.VoiceService(tmp_path / "supernova_intercom", model_path=MODEL)
     hooks = Hooks()
     settings = server_mod.ServerSettings(host="127.0.0.1", port=0, idle_timeout_s=20, slow_notice_s=0,
                                          max_utterance_s=12)
-    srv = server_mod.SatelliteServer(hooks, settings, vad_factory=vad_factory, voice=service)
+    srv = server_mod.IntercomServer(hooks, settings, vad_factory=vad_factory, voice=service)
     hooks.server = srv
     await srv.start()
     try:
-        # enrol everyone from their FIRST recording, through the "kitchen" satellite
+        # enrol everyone from their FIRST recording, through the "kitchen" speaker
         for person, files in people.items():
             name = person.capitalize()
             req = enrol.post_request(service.enrol_dir, name, person, wait_s=30)
-            async with FakeSatellite(srv.port, "kitchen", "Kitchen") as sat:
+            async with FakeSpeaker(srv.port, "kitchen", "Kitchen") as sat:
                 sat.send(P.WAKE)
                 audio = load(files[0])
                 pieces = chunks(audio, 6.0)
@@ -247,7 +247,7 @@ async def _enrol_then_identify(tmp_path):
         # identify: a fresh wake per person, utterances from their OTHER recordings ("other speakers")
         results = collections.Counter()
         for person, files in people.items():
-            async with FakeSatellite(srv.port, "studio", "Studio") as sat:
+            async with FakeSpeaker(srv.port, "studio", "Studio") as sat:
                 sat.send(P.WAKE)
                 for f in files[1:]:
                     for piece in chunks(load(f), 2.0)[:4]:

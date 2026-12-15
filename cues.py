@@ -2,7 +2,7 @@
 wordy output. Hermes calls the ``on_tool_start`` hook for every tool, and each cue is said at most once
 per turn. The phrase for a tool is, first match wins:
 
-1. ``platforms.supernova_satellite.extra.tool_cues`` in config.yaml, by tool name then toolset name
+1. ``platforms.supernova_intercom.extra.tool_cues`` in config.yaml, by tool name then toolset name
    ("" silences one; ``tool_cues: false`` turns them all off);
 2. the tool's own plugin: any loaded plugin may define a module-level ``SPOKEN_CUES = {tool: phrase}``
    (plain data, read only from here, so it changes nothing for Hermes or other platforms);
@@ -26,7 +26,7 @@ FALLBACK_KEY = "*"
 # Tools that never get a cue, not even the fallback: the hang-up itself, a question for the user (the
 # question is what they should hear), the agent's own planning notes, and speech.
 SILENT_TOOLS = frozenset({"end_conversation", "clarify", "todo", "text_to_speech"})
-SILENT_TOOLSETS = frozenset({"tts", "todo", "clarify", "supernova_satellite"})
+SILENT_TOOLSETS = frozenset({"tts", "todo", "clarify", "supernova_intercom"})
 
 # Built-in Hermes tools. Tool names win over toolsets.
 DEFAULT_CUES: dict[str, str] = {

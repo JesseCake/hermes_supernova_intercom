@@ -1,10 +1,10 @@
-"""``hermes satellite ...``: one-command setup for a voice agent that serves Supernova satellites.
+"""``hermes intercom ...``: one-command setup for the voice agent behind the Supernova intercom.
 
-Run it under the profile that will talk to the speakers, e.g. ``voice satellite setup --voice
+Run it under the profile that will talk to the speakers, e.g. ``voice intercom setup --voice
 ~/voices/me.onnx``. It writes the profile's config.yaml / .env through Hermes's own config writer,
 the same files ``hermes config set`` writes.
 
-``voice satellite enroll Jesse`` teaches voice ID a person's voice: the next wake of a speaker
+``voice intercom enroll Jesse`` teaches voice ID a person's voice: the next wake of a speaker
 becomes an enrolment session (the speaker asks them to talk for ~20 s), run by the gateway, which
 owns the speakers; this command waits and shows progress. ``voices`` lists who is enrolled and
 ``forget`` removes someone.
@@ -17,11 +17,11 @@ import os
 import sys
 from pathlib import Path
 
-PLATFORM_KEY = "platforms.supernova_satellite"
+PLATFORM_KEY = "platforms.supernova_intercom"
 
 
 def register_cli(parser: argparse.ArgumentParser) -> None:
-    subs = parser.add_subparsers(dest="satellite_command", required=False)
+    subs = parser.add_subparsers(dest="intercom_command", required=False)
     p = subs.add_parser("setup", help="Configure this profile as the voice agent for the speakers",
                         description="Asks for each choice with a default (Enter accepts it). Any option "
                                     "given on the command line is not asked; -y asks nothing.")
@@ -29,14 +29,14 @@ def register_cli(parser: argparse.ArgumentParser) -> None:
                    help="Piper voice: a path to your .onnx (its .onnx.json beside it) or a voice name. "
                         "Omit to keep the current TTS settings.")
     p.add_argument("--allow", default=None, metavar="IDS",
-                   help="Only these satellite ids (comma separated). Default: every satellite on the LAN.")
+                   help="Only these speaker ids (comma separated). Default: every speaker on the LAN.")
     p.add_argument("--port", type=int, default=None, help="Listen port (default 10400)")
     p.add_argument("--stt", choices=("parakeet", "whisper"), default=None,
                    help="Speech-to-text engine: parakeet (fast, downloads about 110 MB) or Hermes' "
                         "whisper (default parakeet)")
     p.add_argument("--words", default=None, metavar="WORDS",
                    help="Names and words for speech-to-text to listen for, comma separated "
-                        "(e.g. \"Dean,Chudney\"). Change later with: satellite words")
+                        "(e.g. \"Dean,Chudney\"). Change later with: intercom words")
     p.add_argument("--whisper-model", default=None,
                    help="faster-whisper model, used by the whisper engine and as Parakeet's fallback "
                         "(default base.en)")
@@ -58,8 +58,8 @@ def register_cli(parser: argparse.ArgumentParser) -> None:
                                     "(people, pets, streets). Restart the gateway to apply changes.")
     w.add_argument("action", nargs="?", choices=("list", "add", "remove"), default="list")
     w.add_argument("words", nargs="*", help="Words or phrases (quote phrases with spaces)")
-    subs.add_parser("disable", help="Stop this profile listening for satellites")
-    sp = subs.add_parser("speakers", help="Turn the speakers (the satellite port) on or off; phone lines are separate")
+    subs.add_parser("disable", help="Stop this profile listening for speakers")
+    sp = subs.add_parser("speakers", help="Turn the speakers (their TCP port) on or off; phone lines are separate")
     sp.add_argument("state", choices=("on", "off"))
     ph = subs.add_parser("phone", help="Phone lines through Asterisk: setup, test, off")
     phs = ph.add_subparsers(dest="phone_command", required=False)
@@ -79,7 +79,7 @@ def register_cli(parser: argparse.ArgumentParser) -> None:
                         description="Then wake a speaker (any, or --speaker) and talk naturally for about "
                                     "20 seconds when it asks. The gateway must be running.")
     e.add_argument("name", help="The person's name, as the agent should call them (e.g. Jesse)")
-    e.add_argument("--speaker", default="", help="Only this satellite (its id or name); default: any")
+    e.add_argument("--speaker", default="", help="Only this speaker (its id or name); default: any")
     e.add_argument("--add", action="store_true",
                    help="Add to this person's existing voiceprints instead of replacing them "
                         "(e.g. to cover another room's speaker)")
@@ -91,12 +91,12 @@ def register_cli(parser: argparse.ArgumentParser) -> None:
 
 
 def dispatch(args: argparse.Namespace) -> int:
-    cmd = getattr(args, "satellite_command", None)
+    cmd = getattr(args, "intercom_command", None)
     if cmd == "setup":
         return setup(args)
     if cmd == "disable":
         _set(f"{PLATFORM_KEY}.enabled", False)
-        print("Satellite listener off. Restart the gateway to apply.")
+        print("Intercom off (speakers and phone lines). Restart the gateway to apply.")
         return 0
     if cmd in ("enroll", "enrol"):
         return enroll(args)
@@ -115,28 +115,28 @@ def dispatch(args: argparse.Namespace) -> int:
     if cmd == "phone":
         from . import phone_cli
         return phone_cli.dispatch(args)
-    print("usage: hermes satellite {setup,disable,speakers,phone,enroll,voices,forget,words}  (see --help)")
+    print("usage: hermes intercom {setup,disable,speakers,phone,enroll,voices,forget,words}  (see --help)")
     return 1
 
 
 # ── voice ID ─────────────────────────────────────────────────────────────────
 
 
-def _satellite_dir() -> Path:
+def _intercom_dir() -> Path:
     from hermes_constants import get_hermes_home
 
-    return get_hermes_home() / "supernova_satellite"
+    return get_hermes_home() / "supernova_intercom"
 
 
 def _voice_id_ready(cfg: dict) -> str:
     """Why enrolment can't work in this profile, or "" if it can."""
-    plat = ((cfg.get("platforms") or {}).get("supernova_satellite") or {})
+    plat = ((cfg.get("platforms") or {}).get("supernova_intercom") or {})
     if not plat.get("enabled") and not (plat.get("extra") or {}).get("enabled"):
         return ("this profile doesn't serve the speakers (run it under the voice profile, e.g. "
-                "`voice satellite enroll ...`, or run `satellite setup` first)")
+                "`voice intercom enroll ...`, or run `intercom setup` first)")
     vid = (plat.get("extra") or {}).get("voice_id")
     if vid is False or (isinstance(vid, dict) and vid.get("enabled") is False):
-        return "voice ID is switched off (platforms.supernova_satellite.extra.voice_id.enabled: false)"
+        return "voice ID is switched off (platforms.supernova_intercom.extra.voice_id.enabled: false)"
     try:
         import sherpa_onnx  # noqa: F401
     except ImportError:
@@ -206,9 +206,9 @@ def enroll(args: argparse.Namespace) -> int:
 def voices(args: argparse.Namespace) -> int:
     from .voiceid import VoiceStore
 
-    people = VoiceStore(_satellite_dir() / "voices").people()
+    people = VoiceStore(_intercom_dir() / "voices").people()
     if not people:
-        print("Nobody is enrolled yet. Add someone with:  <profile> satellite enroll NAME")
+        print("Nobody is enrolled yet. Add someone with:  <profile> intercom enroll NAME")
         return 0
     for p in people:
         print(f"  {p.name:20s} id={p.id:16s} {len(p.prints):3d} voiceprints  "
@@ -219,7 +219,7 @@ def voices(args: argparse.Namespace) -> int:
 def forget(args: argparse.Namespace) -> int:
     from .voiceid import VoiceStore, person_id_for
 
-    store = VoiceStore(_satellite_dir() / "voices")
+    store = VoiceStore(_intercom_dir() / "voices")
     try:
         pid = person_id_for(args.name)
     except ValueError:
@@ -227,7 +227,7 @@ def forget(args: argparse.Namespace) -> int:
     if store.remove(pid):
         print(f"✓ Forgot {args.name}'s voice.")
         return 0
-    print(f"Nobody called {args.name!r} is enrolled (see: satellite voices).")
+    print(f"Nobody called {args.name!r} is enrolled (see: intercom voices).")
     return 1
 
 
@@ -273,10 +273,10 @@ def _stt_cfg_words() -> list[str]:
 def words(args: argparse.Namespace) -> int:
     current = _stt_cfg_words()
     if args.action == "list":
-        print("\n".join(current) if current else "No words yet. Add some: satellite words add Dean Chudney")
+        print("\n".join(current) if current else "No words yet. Add some: intercom words add Dean Chudney")
         return 0
     if not args.words:
-        print(f"Which words? e.g. satellite words {args.action} Chudney \"Flinders Street\"")
+        print(f"Which words? e.g. intercom words {args.action} Chudney \"Flinders Street\"")
         return 1
     if args.action == "add":
         have = {w.lower() for w in current}
@@ -552,11 +552,11 @@ def setup(args: argparse.Namespace) -> int:
     if port:
         _set(f"{PLATFORM_KEY}.extra.port", port)
     if allow:
-        _set("SUPERNOVA_SATELLITE_ALLOWED_USERS", allow.replace(" ", ""))
-        _set("SUPERNOVA_SATELLITE_ALLOW_ALL_USERS", "false")
+        _set("SUPERNOVA_INTERCOM_ALLOWED_USERS", allow.replace(" ", ""))
+        _set("SUPERNOVA_INTERCOM_ALLOW_ALL_USERS", "false")
     else:
         # The listener already refuses addresses outside the LAN (allowed_networks).
-        _set("SUPERNOVA_SATELLITE_ALLOW_ALL_USERS", "true")
+        _set("SUPERNOVA_INTERCOM_ALLOW_ALL_USERS", "true")
 
     if not keep_thinking:
         _set("agent.reasoning_effort", "none")
@@ -571,7 +571,7 @@ def setup(args: argparse.Namespace) -> int:
         _set("tts.provider", "piper")
         _set("tts.piper.voice", voice)
         _set("tts.piper.use_cuda", not args.no_cuda)
-    _set("tts.streaming.provider", "satellite_sentences")
+    _set("tts.streaming.provider", "intercom_sentences")
     # Plugin tools sit behind tool_search by default; the model should see end_conversation directly.
     _set("tools.tool_search.enabled", "off")
     # Keep the llama-server KV cache warm across wakes: without redaction the per-wake thread id lands
@@ -590,7 +590,7 @@ def setup(args: argparse.Namespace) -> int:
               "gets 64K or more (-c is split between slots).")
 
     print()
-    print("Satellite voice agent configured. Apply it with:  <profile> gateway stop && <profile> gateway "
+    print("Intercom voice agent configured. Apply it with:  <profile> gateway stop && <profile> gateway "
           "start\n(if this profile isn't served by the gateway yet:  hermes gateway migrate)")
     if main_slot is not None:
         print("The main agent picks up its slot on:  hermes gateway restart")

@@ -54,7 +54,7 @@ def adapter(monkeypatch):
         a = _Adapter(closed, said)
         monkeypatch.setattr(tools, "ADAPTERS", [a])
         ctx = types.ModuleType("gateway.session_context")
-        env = {"HERMES_SESSION_CHAT_ID": "kitchen", "HERMES_SESSION_PLATFORM": "supernova_satellite"}
+        env = {"HERMES_SESSION_CHAT_ID": "kitchen", "HERMES_SESSION_PLATFORM": "supernova_intercom"}
         ctx.get_session_env = lambda name, default="": env.get(name, default)
         monkeypatch.setitem(sys.modules, "gateway", types.ModuleType("gateway"))
         monkeypatch.setitem(sys.modules, "gateway.session_context", ctx)
@@ -64,31 +64,31 @@ def adapter(monkeypatch):
 
 def test_goodbye_without_the_call_hangs_up(adapter):
     a = adapter(closed=True)
-    assert tools.hangup_written_as_text("You're welcome, have a great evening.", "supernova_satellite") is None
+    assert tools.hangup_written_as_text("You're welcome, have a great evening.", "supernova_intercom") is None
     assert a.ended
 
 
 def test_a_question_keeps_the_speaker_open(adapter):
     a = adapter(closed=True)
-    tools.hangup_written_as_text("You're welcome. Anything else?", "supernova_satellite")
+    tools.hangup_written_as_text("You're welcome. Anything else?", "supernova_intercom")
     assert not a.ended
 
 
 def test_a_request_keeps_the_speaker_open(adapter):
     a = adapter(closed=False)
-    tools.hangup_written_as_text("The lights are off.", "supernova_satellite")
+    tools.hangup_written_as_text("The lights are off.", "supernova_intercom")
     assert not a.ended
 
 
 def test_silence_after_a_real_hangup_is_left_alone(adapter):
     a = adapter(closed=True)
-    assert tools.hangup_written_as_text("NO_REPLY", "supernova_satellite") is None
+    assert tools.hangup_written_as_text("NO_REPLY", "supernova_intercom") is None
     assert not a.ended
 
 
 def test_written_hangup_still_caught(adapter):
     a = adapter(closed=False)
-    assert tools.hangup_written_as_text("Bye! [Call ended]", "supernova_satellite") == "Bye!"
+    assert tools.hangup_written_as_text("Bye! [Call ended]", "supernova_intercom") == "Bye!"
     assert a.ended
 
 

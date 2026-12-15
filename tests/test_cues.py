@@ -12,7 +12,7 @@ sys.path.insert(0, str(PLUGIN.parent))
 cues = importlib.import_module(f"{PLUGIN.name}.cues")
 
 TOOLSETS = {"lists_add": "named_lists", "web_search": "web", "terminal": "terminal",
-            "todo_list": "todo", "text_to_speech": "tts", "end_conversation": "supernova_satellite",
+            "todo_list": "todo", "text_to_speech": "tts", "end_conversation": "supernova_intercom",
             "web_extract": "web", "ha_call_service": "homeassistant"}
 
 

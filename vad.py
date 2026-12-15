@@ -1,7 +1,7 @@
 """Voice activity detection: Silero VAD (v4 ONNX, numpy only), with an energy fallback.
 
 Ported from Supernova's ``interfaces/vad.py``. Silero keeps LSTM state between calls, so each
-satellite listening window gets a fresh detector (``reset()``).
+speaker listening window gets a fresh detector (``reset()``).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 SILERO_URL = "https://github.com/snakers4/silero-vad/raw/v4.0/files/silero_vad.onnx"
 # Supernova's cache path: reused when present so a Jetson that ran Supernova needs no download.
 _SUPERNOVA_CACHE = Path("~/.cache/whisper-live/silero_vad.onnx").expanduser()
-_OWN_CACHE = Path("~/.cache/hermes-supernova-satellite/silero_vad_v4.onnx").expanduser()
+_OWN_CACHE = Path("~/.cache/hermes-supernova-intercom/silero_vad_v4.onnx").expanduser()
 
 
 def _ensure_model(model_path: Optional[str]) -> Path:

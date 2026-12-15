@@ -1,4 +1,4 @@
-"""Audio helpers: format conversion to the satellites' 16 kHz mono int16 wire format."""
+"""Audio helpers: format conversion to the speakers' 16 kHz mono int16 wire format."""
 
 from __future__ import annotations
 
@@ -120,7 +120,7 @@ def decode_file_to_pcm(path: str, timeout: float = 60.0) -> bytes:
         except Exception:
             ffmpeg = None
     if not ffmpeg:
-        raise RuntimeError(f"ffmpeg is needed to decode {path!r} for the satellite")
+        raise RuntimeError(f"ffmpeg is needed to decode {path!r} for the speaker")
     proc = subprocess.run(
         [ffmpeg, "-nostdin", "-loglevel", "error", "-i", path,
          "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1", "-ar", str(SAMPLE_RATE), "pipe:1"],

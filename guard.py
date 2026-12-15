@@ -20,7 +20,7 @@ from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
-PLATFORM = "supernova_satellite"
+PLATFORM = "supernova_intercom"
 SILENCE = "NO_REPLY"
 _GRAMMAR = f'root ::= "{SILENCE}"'
 # Hosted APIs reject unknown body fields such as ``grammar``; everything else (llama-server,
@@ -94,7 +94,7 @@ def silence_after_hangup(request: Optional[dict] = None, platform: str = "", bas
         extra = dict(new.get("extra_body") or {})
         extra["grammar"] = _GRAMMAR
         new["extra_body"] = extra
-    return {"request": new, "source": "supernova-satellite", "reason": "silent turn after hang-up"}
+    return {"request": new, "source": "supernova-intercom", "reason": "silent turn after hang-up"}
 
 
 def _cancel_hangup() -> None:
@@ -107,7 +107,7 @@ def _cancel_hangup() -> None:
         chat_id = get_session_env("HERMES_SESSION_CHAT_ID", "")
         for adapter in list(ADAPTERS):
             if adapter.cancel_end(chat_id):
-                logger.info("satellite %s: reply ended with a question; keeping the speaker open", chat_id)
+                logger.info("%s: reply ended with a question; keeping the speaker open", chat_id)
                 return
     except Exception:
         logger.debug("could not cancel hang-up", exc_info=True)

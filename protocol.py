@@ -1,12 +1,12 @@
-"""Supernova satellite frame protocol.
+"""Supernova speaker frame protocol.
 
-Byte-compatible with Supernova's ``interfaces/speaker_remote_interface.py`` and both satellite
+Byte-compatible with Supernova's ``interfaces/speaker_remote_interface.py`` and both speaker
 clients (supernova_satellite_linux, supernova-satellite-m5atomecho). Every frame is a 4-byte
 ASCII tag, a little-endian uint32 payload length, then the payload. Audio both ways is raw
 int16 mono PCM at 16 kHz.
 
-Satellite -> server: HELO WAKE OPEN MIC1 AUD0 INT0 BYE0 STOP
-Server -> satellite: CALL TTS0 BEEP THNK RDY0 CLOS, and HUSH to speakers whose HELO lists the
+Speaker -> server: HELO WAKE OPEN MIC1 AUD0 INT0 BYE0 STOP
+Server -> speaker: CALL TTS0 BEEP THNK RDY0 CLOS, and HUSH to speakers whose HELO lists the
 ``echo_cancelling`` feature
 """
 
@@ -25,10 +25,10 @@ SAMPLE_WIDTH = 2  # int16
 # (a few KB); anything far larger is a corrupt stream or a hostile peer.
 MAX_INBOUND_PAYLOAD = 1 << 20
 
-# Satellite -> server
+# Speaker -> server
 HELO, WAKE, OPEN, MIC1, AUD0, INT0, BYE0, STOP = (
     b"HELO", b"WAKE", b"OPEN", b"MIC1", b"AUD0", b"INT0", b"BYE0", b"STOP")
-# Server -> satellite
+# Server -> speaker
 CALL, TTS0, BEEP, THNK, RDY0, CLOS = b"CALL", b"TTS0", b"BEEP", b"THNK", b"RDY0", b"CLOS"
 # Stop playing now, dropping anything already received (someone talked over the reply). Sent only
 # to speakers that report ``echo_cancelling``, so older firmware never sees it.

@@ -47,12 +47,12 @@ def test_whisper_prompt():
 
 
 def test_pre_transcription_only_touches_speaker_files():
-    path = "/tmp/satellite-utt-abc123.wav"
+    path = "/tmp/intercom-utt-abc123.wav"
     stt.set_whisper_prompt(path, "Dean, Chudney.")
     try:
         assert stt.pre_transcription(file_path=path) == {"prompt": "Dean, Chudney."}
         # Hermes may hand Whisper a converted copy with the same name
-        assert stt.pre_transcription(file_path="/tmp/x/satellite-utt-abc123.wav") == {"prompt": "Dean, Chudney."}
+        assert stt.pre_transcription(file_path="/tmp/x/intercom-utt-abc123.wav") == {"prompt": "Dean, Chudney."}
         assert stt.pre_transcription(file_path=path, prompt="Household chat.") == \
             {"prompt": "Household chat. Dean, Chudney."}
         assert stt.pre_transcription(file_path="/tmp/telegram-voice.ogg") is None
@@ -62,8 +62,8 @@ def test_pre_transcription_only_touches_speaker_files():
 
 
 def test_no_words_no_prompt():
-    stt.set_whisper_prompt("/tmp/satellite-utt-empty.wav", "")
-    assert stt.pre_transcription(file_path="/tmp/satellite-utt-empty.wav") is None
+    stt.set_whisper_prompt("/tmp/intercom-utt-empty.wav", "")
+    assert stt.pre_transcription(file_path="/tmp/intercom-utt-empty.wav") is None
 
 
 def test_hotwords_file(tmp_path, monkeypatch):

@@ -7,7 +7,7 @@ G.711 mu-law: what the phone line carries anyway, and the one format every Aster
 sends 16 kHz linear audio but drops it on the way in). It's converted to and from the server's 16 kHz
 here, with a proper low-pass filter so speech recognition gets clean audio.
 
-A line talks to the satellite server through the same frames a speaker sends over TCP, so turns,
+A line talks to the speaker server through the same frames a speaker sends over TCP, so turns,
 barge-in, hang-ups, voice ID and announcements behave exactly as they do on the speakers:
 
     call answered (or our outbound call picked up)  -> WAKE (or OPEN with the announcement token)
@@ -87,7 +87,7 @@ def _truthy(value, default: bool) -> bool:
 
 
 def settings_from_extra(extra: dict, secret=None) -> PhoneSettings:
-    """``platforms.supernova_satellite.extra.phone``. ``secret(name)`` reads the profile's secrets
+    """``platforms.supernova_intercom.extra.phone``. ``secret(name)`` reads the profile's secrets
     (the ARI password belongs in .env as SUPERNOVA_PHONE_ARI_PASSWORD, not in config.yaml)."""
     cfg = extra.get("phone") if isinstance(extra, dict) else None
     cfg = cfg if isinstance(cfg, dict) else {"enabled": cfg} if isinstance(cfg, bool) else {}
