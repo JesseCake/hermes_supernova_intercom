@@ -578,7 +578,9 @@ for this. It keeps the prompt start byte-identical between conversations (this p
 saves it on the server, then loads it back into the voice slot whenever a conversation starts:
 about 0.3 s, however the slot was used in between. When a speaker hangs up (and no other speaker is
 mid-conversation), this plugin asks it to load the start back straight away, so the next wake
-continues from the slot with nothing to load. Give the voice agent its own slot (`id_slot` in
+continues from the slot with nothing to load. When a call is answered or a speaker wakes, it asks
+again: if the slot already holds the start nothing happens, otherwise it's loaded while the
+greeting plays and you talk, ready before your first sentence reaches the model. Give the voice agent its own slot (`id_slot` in
 the provider's `extra_body`).
 
 ### Voice ID

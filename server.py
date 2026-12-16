@@ -315,6 +315,12 @@ class IntercomServer:
         ep.speaker_track = self.voice.new_track() if self.voice is not None else None
         text = self.settings.greeting if ep.greeting is None else ep.greeting
         ep.announcement = ""
+        opened = getattr(self.hooks, "on_session_opened", None)
+        if opened is not None:
+            try:
+                opened(ep)
+            except Exception:
+                logger.debug("%s: session-opened hook failed", ep.endpoint_id, exc_info=True)
         if not wake_payload and self.voice is not None and ep.kind != "phone":
             # (Not phone calls: narrowband phone audio makes poor voiceprints for the speakers.)
             request = None

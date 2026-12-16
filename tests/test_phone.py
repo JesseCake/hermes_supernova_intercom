@@ -181,6 +181,10 @@ class Hooks:
         self.turn_counts = []
         self.interrupts = 0
         self.reply_s = reply_s
+        self.opened = []  # (endpoint, what had been spoken by then)
+
+    def on_session_opened(self, ep):
+        self.opened.append((ep.endpoint_id, list(self.spoken)))
 
     async def synthesize(self, text):
         self.spoken.append(text)
@@ -436,3 +440,13 @@ def test_speech_gain_quietens_without_wrapping():
 def test_speech_gain_setting():
     assert phone.settings_from_extra({"phone": {"enabled": True}}).speech_gain_db == -9.0
     assert phone.settings_from_extra({"phone": {"speech_gain_db": -3}}).speech_gain_db == -3.0
+
+
+def test_answering_a_call_asks_for_the_prompt_start_before_the_greeting():
+    async def run():
+        ast, hooks, srv, gw = await _setup()
+        await _incoming(ast)
+        await until(lambda: hooks.spoken)
+        assert hooks.opened == [("hall", [])]  # so the slot loads while the greeting plays
+        await _teardown(ast, srv, gw)
+    asyncio.run(run())

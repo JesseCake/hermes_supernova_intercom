@@ -88,11 +88,12 @@ def _now() -> datetime.datetime:
         return datetime.datetime.now().astimezone()
 
 
-def _llama_cache_reload():
-    """``reload_last_start`` from the llama-cache plugin if Hermes loaded it, else None. Found by what
-    it offers, not by name, so this plugin doesn't depend on it."""
+def _llama_cache_fn(name: str):
+    """A function the llama-cache plugin offers other plugins (``reload_last_start``,
+    ``ensure_start``) if Hermes loaded it, else None. Found by what it offers, not by name, so this
+    plugin doesn't depend on it."""
     for module in list(sys.modules.values()):
-        fn = getattr(module, "reload_last_start", None)
+        fn = getattr(module, name, None)
         if callable(fn) and getattr(module, "__name__", "").endswith(".cache") and hasattr(module, "CACHE"):
             return fn
     return None
@@ -430,13 +431,24 @@ class SupernovaIntercomAdapter(BasePlatformAdapter):
         if not online:
             self._session_keys.pop(ep.endpoint_id, None)
 
+    def on_session_opened(self, ep: Endpoint) -> None:
+        """A call was picked up or a speaker woke. With the llama-cache plugin loaded, make sure the
+        voice agent's prompt start is in its slot now, while the greeting plays and the person
+        talks, so their first sentence doesn't wait for a load. Nothing is loaded when the slot
+        already holds it; skipped when another speaker is mid-conversation on the shared slot."""
+        if any(other.session_active for other in self.server.endpoints() if other is not ep):
+            return
+        ensure = _llama_cache_fn("ensure_start")
+        if ensure is not None:
+            ensure(PLATFORM_NAME)
+
     def on_session_closed(self, ep: Endpoint) -> None:
         """A conversation ended. With the llama-cache plugin loaded and no other speaker mid-conversation
         (they share the voice slot), have it load the voice agent's saved prompt start back into the
         slot now, so the next wake continues straight from it."""
         if any(other.session_active for other in self.server.endpoints() if other is not ep):
             return
-        reload_last_start = _llama_cache_reload()
+        reload_last_start = _llama_cache_fn("reload_last_start")
         if reload_last_start is not None:
             reload_last_start(PLATFORM_NAME)
 
