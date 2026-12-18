@@ -161,3 +161,8 @@ def test_cron_reply_over_several_paragraphs_is_kept_whole():
 
 def test_text_without_the_wrapper_is_untouched():
     assert spoken.unwrap_cron("Dinner's ready.") == "Dinner's ready."
+
+
+def test_run_on_sentence_gets_a_space():
+    assert spoken_text("December the eighteenth.The time is noon.") == "December the eighteenth. The time is noon."
+    assert spoken_text("About 3.5 degrees, e.g. in the U.S. today.") == "About 3.5 degrees, e.g. in the U.S. today."

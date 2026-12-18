@@ -78,6 +78,9 @@ _TIME_TAG = re.compile(r"\[\s*[A-Z][a-z]+day \d{1,2} [A-Z][a-z]+ \d{4}, \d{1,2}:
 
 # Put after the time tag when the person talked over the reply to say this.
 INTERRUPT_TAG = "[Interrupted your reply to say:] "
+# A full stop with no space before the next sentence ("eighteenth.The"): Piper reads it as "dot".
+# Only a lower-case letter then a capital, so "e.g.", "U.S." and numbers like "3.5" are left alone.
+_RUN_ON = re.compile(r"(?<=[a-z])\.(?=[A-Z])")
 _INTERRUPT_TAG = re.compile(r"\[\s*Interrupted your reply[^\]\n]{0,30}\]\s*", re.IGNORECASE)
 
 
@@ -176,4 +179,5 @@ def spoken_text(text: str) -> str:
     text = _CONTEXT_TAG.sub("", text)
     text = _SYSTEM_NOTE.sub("", text)
     text = _SILENCE.sub("", text.strip())
+    text = _RUN_ON.sub(". ", text)
     return re.sub(r"[ \t]{2,}", " ", text).strip()
