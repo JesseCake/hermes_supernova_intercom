@@ -393,16 +393,30 @@ class IntercomServer:
         if ep.enrolment is not None:
             await self._enrol_utterance(ep, audio, seq)
             return
-        identify = None
+        started = time.monotonic()
+        identify, id_s = None, []
         if self.voice is not None and ep.speaker_track is not None:
-            identify = asyncio.ensure_future(asyncio.to_thread(self.voice.identify, audio))
+            voice = self.voice
+
+            def _identify():
+                t = time.monotonic()
+                try:
+                    return voice.identify(audio)
+                finally:
+                    id_s.append(time.monotonic() - t)
+            identify = asyncio.ensure_future(asyncio.to_thread(_identify))
         try:
             text = (await self.hooks.transcribe(audio) or "").strip()
         except Exception:
             logger.warning("%s: transcription failed", ep.endpoint_id, exc_info=True)
             text = ""
+        stt_s = time.monotonic() - started
         if identify is not None:
             await self._note_speaker(ep, identify)
+        total_s = time.monotonic() - started
+        logger.info("%s: heard %.1f s of audio in %.2f s (speech-to-text %.2f s%s)", ep.endpoint_id,
+                    audio.size / P.SAMPLE_RATE, total_s, stt_s,
+                    f", voice ID {id_s[0]:.2f} s, waited {total_s - stt_s:.2f} s for it" if id_s else "")
         if not ep.session_active or ep.session_seq != seq:
             return
         if not text or _HALLUCINATION.fullmatch(text):
